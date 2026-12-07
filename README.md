@@ -26,7 +26,7 @@ The Steam plugin puts the mod manager inside Steam's Big Picture mode and the St
 - see your installed mods and update them
 - install mods from the catalog
 - uninstall mods
-- add and remove sources
+- add and remove sources from the source directory
 - choose stable or beta releases, and sign in to Patreon
 
 You don't open the manager's window for any of this. The plugin uses the Linux manager in the background, so the manager must be installed.
@@ -91,6 +91,8 @@ When Steam starts, a notification tells you if any of your mods have updates.
 ### What still needs the manager's window
 
 - choosing a game folder the manager did not find on its own
+- choosing a Proton version, when several are installed and the game's Proton prefix does not name one, or names one that is no longer installed
+- installing a version other than the newest in your channel, or going back to an older version
 - Patreon releases that come as a ZIP file you choose yourself
 - XIVLauncher setups for Final Fantasy XIV
 - updating the manager itself

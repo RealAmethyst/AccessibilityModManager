@@ -62,12 +62,13 @@ rm -rf -- "$stage"
 trap - EXIT
 printf 'Linux manager and author CLI built: %s\n' "$final"
 
-# Keep dist limited to versioned downloads and their checksums. Build trees stay in publish.
-python3 "$project_root/installer/linux/package-release.py" "$project_root" "$final" "$dist_root"
-
 # The Steam plugin keeps one file name across releases, so the setup guide's
 # releases/latest/download address always reaches the newest plugin. It needs Node.js.
+# Built before dist changes, so a failed plugin build leaves dist as it was.
 plugin_build=${PLUGIN_BUILD_DIR:-"$cache_root/steam-plugin"}
 PLUGIN_BUILD_DIR="$plugin_build" sh "$project_root/steam-plugin/build.sh"
+
+# Keep dist limited to versioned downloads and their checksums. Build trees stay in publish.
+python3 "$project_root/installer/linux/package-release.py" "$project_root" "$final" "$dist_root"
 cp -- "$plugin_build/out/accessibility-mod-manager-steam.zip" "$dist_root/accessibility-mod-manager-steam.zip"
 printf 'Steam plugin built: %s\n' "$dist_root/accessibility-mod-manager-steam.zip"

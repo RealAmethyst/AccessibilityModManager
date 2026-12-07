@@ -129,8 +129,7 @@ public sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
         }
         if (mod.OwnSetup is null)
             throw new InvalidOperationException("The installed mod has no verified Steam setup record. It was left untouched.");
-        return await CreateCoordinator(account ?? throw new InvalidOperationException("Choose a Steam account."),
-                proton ?? throw new InvalidOperationException("Choose a Proton version."))
+        return await CreateCoordinator(account ?? throw new InvalidOperationException("Choose a Steam account."), proton)
             .UninstallAsync(RequireProtonGame(mod), mod.Author.Id, ct, launchOptions);
     }
 
@@ -171,7 +170,8 @@ public sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
             "AccessibilityModManager", "xivlauncher-setups"),
         configureFrontend: steamRoot => XivLauncherFrontendInstaller.EnsureInstalled(steamRoot));
 
-    private ProtonSteamInstallCoordinator CreateCoordinator(SteamAccountConfig account, string proton)
+    /// <summary>Uninstall passes no Proton: it never runs one.</summary>
+    private ProtonSteamInstallCoordinator CreateCoordinator(SteamAccountConfig account, string? proton)
     {
         var receipts = new ReceiptStore(logger);
         var installer = CreateInstallerEngine(receipts);

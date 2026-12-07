@@ -52,7 +52,7 @@ type Settled = { kind: "done" } | { kind: "applied" } | { kind: "kept" } | { kin
 async function settle(item: PendingLaunchOptions): Promise<Settled> {
   const live = await readLaunchOptions(item.appId);
   if (live === null) return { kind: "kept" };
-  const result = await syncLaunchOptions(item.pluginId, item.gameId, live, item.after);
+  const result = await syncLaunchOptions(item.pluginId, item.gameId, live, item.after, String(item.appId));
   if (!result.ok) {
     if (!result.refused) return { kind: "kept" };
     await removePendingLaunchOptions(item.pluginId, item.gameId);
@@ -227,7 +227,7 @@ function ManagerPage() {
     const result = await uninstallMod(mod.pluginId, mod.gameId, account, launchOptions);
     const settled = handOff ? await settle(handOff) : { kind: "done" as const };
     if (!result.ok) setStatus(strings.uninstallFailed(mod.modName, failureMessage(result)));
-    else if (settled.kind === "kept") setStatus(strings.launchOptionsPending(mod.modName));
+    else if (settled.kind === "kept") setStatus(strings.uninstallPending(mod.modName));
     else if (settled.kind === "refused") setStatus(strings.launchOptionsRefused(mod.modName, settled.reason));
     else {
       const parts = [strings.uninstalled(mod.modName)];

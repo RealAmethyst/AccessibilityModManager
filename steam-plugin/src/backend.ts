@@ -68,7 +68,7 @@ export interface Source {
 }
 
 export type SourcesResult = { ok: true; directoryError: string | null; sources: Source[] } | Failure;
-export type SourcePreview = { ok: true; displayName: string; warning: string } | Failure;
+export type SourcePreview = { ok: true; pluginId: string; displayName: string; warning: string } | Failure;
 export type SimpleResult = { ok: true; displayName?: string } | Failure;
 export type PatreonResult = {
   ok: true;
@@ -106,7 +106,8 @@ export const uninstallMod = callable<
   [pluginId: string, gameId: string, steamAccount: string | null, launchOptions: string | null], UninstallResult>(
   "uninstall");
 export const syncLaunchOptions = callable<
-  [pluginId: string, gameId: string, launchOptions: string, after: "install" | "update" | "uninstall"], SyncResult>(
+  [pluginId: string, gameId: string, launchOptions: string, after: "install" | "update" | "uninstall", appId: string],
+  SyncResult>(
   "sync_launch_options");
 export const pendingLaunchOptions = callable<[], PendingLaunchOptions[]>("pending_launch_options");
 export const addPendingLaunchOptions = callable<[item: PendingLaunchOptions], void>("add_pending_launch_options");
@@ -115,7 +116,7 @@ export const removePendingLaunchOptions = callable<[pluginId: string, gameId: st
 
 export const listSources = callable<[], SourcesResult>("list_sources");
 export const previewSource = callable<[url: string], SourcePreview>("preview_source");
-export const addSource = callable<[url: string], SimpleResult>("add_source");
+export const addSource = callable<[url: string, pluginId: string], SimpleResult>("add_source");
 export const removeSource = callable<[pluginId: string], SimpleResult>("remove_source");
 export const setChannel = callable<[channel: "stable" | "beta"], SimpleResult>("set_channel");
 export const patreon = callable<[action: "status" | "sign-in" | "sign-out" | "refresh"], PatreonResult>("patreon");

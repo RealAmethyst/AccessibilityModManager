@@ -52,6 +52,9 @@ export const strings = {
   uninstalling: (modName: string) => `Uninstalling ${modName}.`,
   uninstalled: (modName: string) => `${modName} uninstalled.`,
   uninstallFailed: (modName: string, reason: string) => `${modName} was not uninstalled. ${reason}`,
+  uninstallPending: (modName: string) =>
+    `${modName} was uninstalled, but Steam did not take back the game's launch options. ` +
+    "They will be fixed the next time Steam starts or this panel opens.",
   // What happened to the game's Steam launch options, worded as in the manager.
   uninstallOutcome: {
     restored: "The previous Steam launch option was restored.",

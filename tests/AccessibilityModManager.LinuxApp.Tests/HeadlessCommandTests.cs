@@ -23,6 +23,8 @@ public sealed class HeadlessCommandTests
     [InlineData("update --plugin amethyst --game example --version 1.1 --after update")]
     [InlineData("set-channel --channel nightly")]
     [InlineData("uninstall --plugin amethyst")]
+    [InlineData("sync-launch-options --plugin amethyst --game example --launch-options x --after uninstall")]
+    [InlineData("sync-launch-options --plugin amethyst --game example --launch-options x --after uninstall --app abc")]
     [InlineData("uninstall --plugin amethyst --game example --version 1.1")]
     [InlineData("add-source")]
     [InlineData("remove-source --url https://example.org/index.json")]

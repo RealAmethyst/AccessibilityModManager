@@ -136,9 +136,10 @@ class Plugin:
             args += ["--launch-options", launch_options]
         return await self._run_manager(*args)
 
-    async def sync_launch_options(self, plugin_id: str, game_id: str, launch_options: str, after: str) -> dict:
+    async def sync_launch_options(self, plugin_id: str, game_id: str, launch_options: str, after: str,
+                                  app_id: str) -> dict:
         return await self._run_manager("sync-launch-options", "--plugin", plugin_id, "--game", game_id,
-                                       "--launch-options", launch_options, "--after", after)
+                                       "--launch-options", launch_options, "--after", after, "--app", app_id)
 
     async def list_sources(self) -> dict:
         return await self._run_manager("list-sources")
@@ -146,8 +147,9 @@ class Plugin:
     async def preview_source(self, url: str) -> dict:
         return await self._run_manager("preview-source", "--url", url)
 
-    async def add_source(self, url: str) -> dict:
-        return await self._run_manager("add-source", "--url", url)
+    async def add_source(self, url: str, plugin_id: str) -> dict:
+        # The developer id the player confirmed; the manager refuses if the source changed since.
+        return await self._run_manager("add-source", "--url", url, "--plugin", plugin_id)
 
     async def remove_source(self, plugin_id: str) -> dict:
         return await self._run_manager("remove-source", "--plugin", plugin_id)
@@ -165,26 +167,30 @@ class Plugin:
     # next time Steam starts or the panel opens. Each call reads and writes the file without
     # awaiting, so on the backend's event loop additions and removals cannot interleave.
     async def pending_launch_options(self) -> list:
-        return self._read_pending()
+        return self._read_pending() or []
 
     async def add_pending_launch_options(self, item: dict) -> None:
-        pending = [p for p in self._read_pending() if not same_mod(p, item)]
-        self._write_pending(pending + [item])
+        pending = self._read_pending()
+        if pending is not None:
+            self._write_pending([p for p in pending if not same_mod(p, item)] + [item])
 
     async def remove_pending_launch_options(self, plugin_id: str, game_id: str) -> None:
         key = {"pluginId": plugin_id, "gameId": game_id}
-        self._write_pending([p for p in self._read_pending() if not same_mod(p, key)])
+        pending = self._read_pending()
+        if pending is not None:
+            self._write_pending([p for p in pending if not same_mod(p, key)])
 
-    def _read_pending(self) -> list:
+    def _read_pending(self) -> list | None:
+        """The pending records, or None when the file cannot be read, so it is never overwritten."""
         try:
             with open(os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, PENDING_FILE), encoding="utf-8") as file:
                 pending = json.load(file)
         except FileNotFoundError:
             return []
         except (OSError, json.JSONDecodeError):
-            decky.logger.exception("Could not read pending launch options")
-            return []
-        return [p for p in pending if isinstance(p, dict)] if isinstance(pending, list) else []
+            decky.logger.exception("Could not read pending launch options; leaving the file as it is")
+            return None
+        return [p for p in pending if isinstance(p, dict)] if isinstance(pending, list) else None
 
     def _write_pending(self, pending: list) -> None:
         os.makedirs(decky.DECKY_PLUGIN_SETTINGS_DIR, exist_ok=True)

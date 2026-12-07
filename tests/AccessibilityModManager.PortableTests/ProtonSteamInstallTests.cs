@@ -398,6 +398,9 @@ public sealed class ProtonSteamInstallTests : IDisposable
         // A hand-off that never reached Steam is recovered from the setup record alone.
         var record = ProtonSteamSetupLookup.Load(Path.Combine(root, "setups"), "amethyst", "example");
         Assert.NotNull(record);
+        // While any record names the game, its launch text belongs to that mod.
+        Assert.True(ProtonSteamSetupLookup.AnyForApp(Path.Combine(root, "setups"), "123"));
+        Assert.False(ProtonSteamSetupLookup.AnyForApp(Path.Combine(root, "setups"), "124"));
         Assert.Equal(requested, record.Plan.ResyncFrom("PROTON_LOG=1 %command%", afterInstall: true));
         Assert.Null(ProtonSteamSetupLookup.Load(Path.Combine(root, "setups"), "amethyst", "other"));
 
@@ -428,6 +431,7 @@ public sealed class ProtonSteamInstallTests : IDisposable
         Assert.False(File.Exists(setup.AppConfig));
         Assert.Null(await setup.Receipts.LoadAsync("example", "amethyst"));
         Assert.Null(ProtonSteamSetupLookup.Load(Path.Combine(root, "setups"), "amethyst", "example"));
+        Assert.False(ProtonSteamSetupLookup.AnyForApp(Path.Combine(root, "setups"), "123"));
         // A hand-off that never reached Steam is recovered from Steam's value alone.
         Assert.Equal("PROTON_LOG=1 %command%", SteamLaunchOptionsPlan.AfterUninstall(installed));
     }
@@ -476,7 +480,7 @@ public sealed class ProtonSteamInstallTests : IDisposable
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             setup.Coordinator.UpdateAsync(setup.Game, update, updatePath, launchOptions: live));
 
-        Assert.Equal("Close the game before updating its mod.", refused.Message);
+        Assert.Equal("Close the game before changing its mods.", refused.Message);
         Assert.Equal("123", checkedApp);
         Assert.Null(live.Requested);
         Assert.Equal("launcher", File.ReadAllText(Path.Combine(setup.Game.InstallPath, "Launcher.exe")));

@@ -40,6 +40,7 @@ export function SettingsTab({ statusLine, setStatus, exclusive, channel, reloadM
   const changeChannel = (wanted: boolean) => void exclusive(async () => {
     setBeta(wanted);
     const result = await setChannel(wanted ? "beta" : "stable");
+    if (!result.ok) setBeta(!wanted);
     setStatus(result.ok ? strings.channelSaved(wanted) : failureMessage(result));
     await reloadMods();
   });
@@ -56,7 +57,8 @@ export function SettingsTab({ statusLine, setStatus, exclusive, channel, reloadM
       }
       setState(result);
       setStatus(action === "sign-in"
-        ? result.confirmed ? strings.patreonSignedInNow(result.name) : strings.patreonNotConfirmed
+        // No confirmation when the account was already signed in, so only a refusal is reported.
+        ? result.confirmed === false ? strings.patreonNotConfirmed : strings.patreonSignedInNow(result.name)
         : action === "sign-out" ? strings.patreonSignedOutNow
         : result.confirmed ? strings.patreonRefreshed : strings.patreonExpired);
       await reloadMods();

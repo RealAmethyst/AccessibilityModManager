@@ -44,7 +44,7 @@ public sealed class SteamClientLaunchOptions(string appId, string current,
     public void EnsureWritable()
     {
         if (_gameIsRunning(appId))
-            throw new InvalidOperationException("Close the game before updating its mod.");
+            throw new InvalidOperationException("Close the game before changing its mods.");
     }
 
     public Task<string?> ReadLaunchOptionsAsync(string requestedAppId, CancellationToken ct = default)

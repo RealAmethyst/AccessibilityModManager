@@ -161,8 +161,11 @@ internal static class HeadlessCommand
         var setup = ProtonSteamSetupLookup.Load(ProtonSteamSetupLookup.DefaultRoot, options.PluginId!, options.GameId!);
         string? launchOptions = null;
         // After an uninstall the record is gone once it finished; while it remains, the mod is
-        // still installed and Steam's launch text still belongs to it.
-        if (options.After == "uninstall" ? setup is null : setup is not null)
+        // still installed and Steam's launch text still belongs to it. Launch text that another
+        // mod's record names for the same game belongs to that mod, so it is left alone too.
+        if (options.After == "uninstall"
+                ? setup is null && !ProtonSteamSetupLookup.AnyForApp(ProtonSteamSetupLookup.DefaultRoot, options.App!)
+                : setup is not null)
         {
             try
             {
@@ -179,7 +182,7 @@ internal static class HeadlessCommand
         output.Result(new
         {
             type = "result", ok = true, protocol = ProtocolVersion, version = setup?.Version,
-            steamAppId = setup?.SteamAppId, launchOptions
+            steamAppId = setup?.SteamAppId ?? options.App, launchOptions
         });
         return Task.FromResult(Succeeded);
     }
@@ -278,18 +281,18 @@ internal static class HeadlessCommand
     }
 
     /// <summary>
-    /// The Proton that last ran the game's prefix, or null when the prefix does not say. Refuses
-    /// when that Proton is not among the installed ones, rather than run the prefix under another.
+    /// The Steam account, Proton and live launch options for a change to a Steam game's setup.
+    /// An uninstall runs no Proton, so it chooses none.
     /// </summary>
-    /// <summary>The Steam account, Proton and live launch options for a change to a Steam game's setup.</summary>
-    private static (SteamAccountConfig, string, SteamClientLaunchOptions?) ChooseSteamSetup(Options options, LinuxModEntry mod)
+    private static (SteamAccountConfig, string?, SteamClientLaunchOptions?) ChooseSteamSetup(Options options,
+        LinuxModEntry mod, bool needsProton = true)
     {
         var account = Choose(LinuxModInstaller.FindAccounts(mod.Install!), options.SteamAccount,
             item => item.AccountId, "No Steam account settings file was found.",
             "Steam account", "Several Steam accounts have settings here");
         // Without a choice, use the Proton that last ran this game's prefix, so the manager never
         // runs the prefix under another version.
-        var proton = Choose(LinuxModInstaller.FindProtonVersions(mod.Install!),
+        var proton = !needsProton ? null : Choose(LinuxModInstaller.FindProtonVersions(mod.Install!),
             options.Proton ?? LastProtonIfInstalled(mod),
             item => item, "No Proton executable was found. Install Proton in Steam first.",
             "Proton version", "Several Proton versions are installed. Choose the one Steam uses for this game");
@@ -309,7 +312,7 @@ internal static class HeadlessCommand
         var mod = FindInstalled(catalog, options);
         if (mod.UninstallWithoutWindowUnavailableReason() is { } reason) throw new InvalidOperationException(reason);
         var (account, proton, launchOptions) = mod.InstalledTarget != ReleaseTarget.Linux
-            ? ChooseSteamSetup(options, mod) : (null, null, null);
+            ? ChooseSteamSetup(options, mod, needsProton: false) : (null, null, null);
         var result = await new LinuxModInstaller(httpClient, logger).UninstallAsync(mod, account, proton,
             launchOptions: launchOptions);
         logger.Information("Headless uninstall removed {PluginId}/{GameId}; launch options {Outcome}",
@@ -381,6 +384,10 @@ internal static class HeadlessCommand
         var addition = await changes.PrepareAsync(options.Url!);
         if (!addition.Preview.CanAdd)
             throw new InvalidOperationException("That source wasn't added. " + addition.Preview.Refusal);
+        // The developer the user confirmed in the preview must be the one saved now.
+        if (options.PluginId is { } confirmed && addition.Preview.PluginId != confirmed)
+            throw new InvalidOperationException(
+                "That source wasn't added because it changed since you confirmed it. Choose it again to review it.");
         if (!await changes.CommitAsync(addition))
             throw new InvalidOperationException("That source wasn't added because its developer id is now in use.");
         logger.Information("Headless command added source {PluginId}", addition.Preview.PluginId);
@@ -444,6 +451,10 @@ internal static class HeadlessCommand
         return Succeeded;
     }
 
+    /// <summary>
+    /// The Proton that last ran the game's prefix, or null when the prefix does not say. Refuses
+    /// when that Proton is not among the installed ones, rather than run the prefix under another.
+    /// </summary>
     private static string? LastProtonIfInstalled(LinuxModEntry mod)
     {
         if (mod.Install?.ProtonPrefixPath is not { } prefix || ProtonPrefixInfo.LastProton(prefix) is not { } last)
@@ -476,13 +487,14 @@ internal static class HeadlessCommand
         public string? After => Values.GetValueOrDefault("--after");
         public string? Url => Values.GetValueOrDefault("--url");
         public string? Channel => Values.GetValueOrDefault("--channel");
+        public string? App => Values.GetValueOrDefault("--app");
 
         private const string Usage =
             "Usage: --headless COMMAND. Commands: list-mods; install|update --plugin ID --game ID --version VERSION " +
             "[--steam-account ID] [--proton PATH] [--launch-options TEXT] [--accept-dependencies]; " +
             "uninstall --plugin ID --game ID [--steam-account ID] [--proton PATH] [--launch-options TEXT]; " +
-            "sync-launch-options --plugin ID --game ID --launch-options TEXT --after install|update|uninstall; " +
-            "list-sources; preview-source --url URL; add-source --url URL; remove-source --plugin ID; " +
+            "sync-launch-options --plugin ID --game ID --launch-options TEXT --after install|update|uninstall [--app ID]; " +
+            "list-sources; preview-source --url URL; add-source --url URL [--plugin ID]; remove-source --plugin ID; " +
             "set-channel --channel stable|beta; patreon-status; patreon-sign-in; patreon-sign-out; patreon-refresh.";
 
         private static readonly string[] Change = ["--plugin", "--game", "--version"];
@@ -497,10 +509,10 @@ internal static class HeadlessCommand
             ["install"] = (Change, ChangeOptional),
             ["update"] = (Change, ChangeOptional),
             ["uninstall"] = (["--plugin", "--game"], Setup),
-            ["sync-launch-options"] = (["--plugin", "--game", "--launch-options", "--after"], []),
+            ["sync-launch-options"] = (["--plugin", "--game", "--launch-options", "--after"], ["--app"]),
             ["list-sources"] = ([], []),
             ["preview-source"] = (["--url"], []),
-            ["add-source"] = (["--url"], []),
+            ["add-source"] = (["--url"], ["--plugin"]),
             ["remove-source"] = (["--plugin"], []),
             ["set-channel"] = (["--channel"], []),
             ["patreon-status"] = ([], []),
@@ -529,7 +541,9 @@ internal static class HeadlessCommand
             var options = new Options(args[0], values, acceptDependencies);
             var valid = shape.Required.All(values.ContainsKey) &&
                         options.After is null or "install" or "update" or "uninstall" &&
-                        options.Channel is null or "stable" or "beta";
+                        options.Channel is null or "stable" or "beta" &&
+                        // After an uninstall the setup record is gone, so the caller names the game.
+                        (options.After != "uninstall" || options.App is { Length: > 0 } app && app.All(char.IsAsciiDigit));
             return valid ? options : throw new ArgumentException(Usage);
         }
     }

@@ -30,6 +30,23 @@ public static class ProtonSteamSetupLookup
             : throw new InvalidDataException($"Proton setup record '{path}' names another mod.");
     }
 
+    /// <summary>True when any verified setup record names the Steam game, whichever mod owns it.</summary>
+    public static bool AnyForApp(string setupRoot, string steamAppId)
+    {
+        if (!Directory.Exists(setupRoot)) return false;
+        foreach (var path in Directory.EnumerateDirectories(setupRoot)
+                     .SelectMany(plugin => Directory.EnumerateFiles(plugin, "*.json")))
+        {
+            PathSafety.EnsureNoReparseTraversal(setupRoot, path, "Proton setup record");
+            var wrapped = AtomicJson.TryReadWrapped(File.ReadAllText(path));
+            if (wrapped is not { HashValid: true })
+                throw new InvalidDataException($"Proton setup record '{path}' is damaged. It was left untouched for recovery.");
+            var state = JsonSerializer.Deserialize<ProtonSteamSetupState>(wrapped.Payload, JsonOptions);
+            if (state?.SteamAppId == steamAppId) return true;
+        }
+        return false;
+    }
+
     public static IReadOnlyList<ProtonSteamSetupState> Find(string setupRoot,
         string steamAppId, string installPath)
     {

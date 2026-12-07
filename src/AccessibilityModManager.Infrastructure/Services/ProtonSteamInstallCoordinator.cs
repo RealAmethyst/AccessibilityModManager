@@ -21,9 +21,12 @@ public sealed class ProtonSteamInstallCoordinator(
     SteamLocalConfigStore steamConfig,
     string setupRoot,
     string wrapperPath,
-    string protonExecutable,
+    string? protonExecutable,
     ILogger logger)
 {
+    /// <summary>The selected Proton. Uninstall never runs Proton, so only changes that do require it.</summary>
+    private string Proton => protonExecutable ?? throw new InvalidOperationException("Choose a Proton version.");
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -34,7 +37,7 @@ public sealed class ProtonSteamInstallCoordinator(
         IDependencyHost? dependencyHost = null, ISteamLaunchOptions? launchOptions = null)
     {
         using var adapted = await new ProtonWindowsPackageAdapter(logger)
-            .PrepareAsync(game, release, packagePath, protonExecutable, ct);
+            .PrepareAsync(game, release, packagePath, Proton, ct);
         await InstallAsync(game, adapted.Release, adapted.Path, ct, dependencyHost, launchOptions);
     }
 
@@ -49,7 +52,7 @@ public sealed class ProtonSteamInstallCoordinator(
             .Select(change => change.RelativePath.Replace('\\', '/'))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         using var adapted = await new ProtonWindowsPackageAdapter(logger)
-            .PrepareAsync(game, release, packagePath, protonExecutable, ct, modFiles);
+            .PrepareAsync(game, release, packagePath, Proton, ct, modFiles);
         await UpdateAsync(game, adapted.Release, adapted.Path, ct, dependencyHost, launchOptions);
     }
 
@@ -71,7 +74,7 @@ public sealed class ProtonSteamInstallCoordinator(
             (File.GetUnixFileMode(wrapperPath) &
              (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) == 0)
             throw new InvalidOperationException("The Linux Steam launch wrapper is missing or is not executable.");
-        if (!File.Exists(protonExecutable))
+        if (!File.Exists(Proton))
             throw new InvalidOperationException("The selected Proton executable is missing.");
         // Parse the account settings before installing any Windows runtime in the prefix.
         await steamLaunchOptions.ReadLaunchOptionsAsync(game.Game.EffectiveSteamAppId!, ct);
@@ -97,14 +100,14 @@ public sealed class ProtonSteamInstallCoordinator(
         if (launch.WindowsDesktopRuntimeVersion is { } requiredVersion)
         {
             var compatPath = Path.GetDirectoryName(game.ProtonPrefixPath!)!;
-            await runtime.EnsureAsync(new ProtonContext(protonExecutable, game.SteamRootPath!,
+            await runtime.EnsureAsync(new ProtonContext(Proton, game.SteamRootPath!,
                 compatPath, game.Game.EffectiveSteamAppId!), requiredVersion,
                 launch.WindowsDesktopRuntimeSha512 ?? ProtonWindowsDesktopRuntime.InstallerSha512, ct);
         }
         if (package.RequiredVisualCppRuntimes != VisualCppArchitecture.None)
         {
             var compatPath = Path.GetDirectoryName(game.ProtonPrefixPath!)!;
-            await visualCppRuntime.EnsureAsync(new ProtonContext(protonExecutable, game.SteamRootPath!,
+            await visualCppRuntime.EnsureAsync(new ProtonContext(Proton, game.SteamRootPath!,
                 compatPath, game.Game.EffectiveSteamAppId!), package.RequiredVisualCppRuntimes, ct);
         }
 
@@ -187,14 +190,14 @@ public sealed class ProtonSteamInstallCoordinator(
         if (launch.WindowsDesktopRuntimeVersion is { } requiredVersion)
         {
             var compatPath = Path.GetDirectoryName(game.ProtonPrefixPath!)!;
-            await runtime.EnsureAsync(new ProtonContext(protonExecutable, game.SteamRootPath!,
+            await runtime.EnsureAsync(new ProtonContext(Proton, game.SteamRootPath!,
                 compatPath, state.SteamAppId), requiredVersion,
                 launch.WindowsDesktopRuntimeSha512 ?? ProtonWindowsDesktopRuntime.InstallerSha512, ct);
         }
         if (package.RequiredVisualCppRuntimes != VisualCppArchitecture.None)
         {
             var compatPath = Path.GetDirectoryName(game.ProtonPrefixPath!)!;
-            await visualCppRuntime.EnsureAsync(new ProtonContext(protonExecutable, game.SteamRootPath!,
+            await visualCppRuntime.EnsureAsync(new ProtonContext(Proton, game.SteamRootPath!,
                 compatPath, state.SteamAppId), package.RequiredVisualCppRuntimes, ct);
         }
         var reloadedFiles = state.ReloadedFiles;
@@ -252,11 +255,9 @@ public sealed class ProtonSteamInstallCoordinator(
     /// <summary>
     /// Removes the mod even when Steam's launch option or a launcher-owned config changed after
     /// install. Only the manager's own launch text is removed; changed config files are kept
-    /// in a recovery folder before the pre-install state is restored.
-    /// </summary>
-    /// <summary>
-    /// Removes the mod and its launch text. As with <see cref="UpdateAsync"/>, a running Steam client
-    /// can supply <paramref name="steamLaunchOptions"/> and apply the result itself.
+    /// in a recovery folder before the pre-install state is restored. As with
+    /// <see cref="UpdateAsync"/>, a running Steam client can supply
+    /// <paramref name="steamLaunchOptions"/> and apply the result itself.
     /// </summary>
     public async Task<ProtonUninstallResult> UninstallAsync(GameInstall game, string pluginId,
         CancellationToken ct = default, ISteamLaunchOptions? steamLaunchOptions = null)

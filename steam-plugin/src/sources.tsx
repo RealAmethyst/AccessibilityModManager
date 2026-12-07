@@ -37,7 +37,7 @@ export function SourcesTab({ statusLine, setStatus, exclusive, reloadMods }: Pro
       setStatus(strings.sourceNotAdded);
       return;
     }
-    const result = await addSource(source.indexUrl);
+    const result = await addSource(source.indexUrl, preview.pluginId);
     setStatus(result.ok ? strings.sourceAdded(result.displayName ?? source.displayName)
       : strings.sourceFailed(failureMessage(result)));
   };
