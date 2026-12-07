@@ -9,7 +9,8 @@ namespace AccessibilityModManager.Infrastructure.Services;
 
 /// <summary>
 /// Keeps the package receipt and Steam launch-option ownership linked. Steam must be closed
-/// before any mutation; an interrupted setup keeps its record so it can be completed or removed.
+/// before its settings file is changed; an update may instead hand the new launch options to a
+/// running Steam client. An interrupted setup keeps its record so it can be completed or removed.
 /// </summary>
 public sealed class ProtonSteamInstallCoordinator(
     IInstallerEngine installer,
@@ -30,16 +31,16 @@ public sealed class ProtonSteamInstallCoordinator(
 
     public async Task InstallCompatibleWindowsReleaseAsync(
         GameInstall game, ModRelease release, string packagePath, CancellationToken ct = default,
-        IDependencyHost? dependencyHost = null)
+        IDependencyHost? dependencyHost = null, ISteamLaunchOptions? launchOptions = null)
     {
         using var adapted = await new ProtonWindowsPackageAdapter(logger)
             .PrepareAsync(game, release, packagePath, protonExecutable, ct);
-        await InstallAsync(game, adapted.Release, adapted.Path, ct, dependencyHost);
+        await InstallAsync(game, adapted.Release, adapted.Path, ct, dependencyHost, launchOptions);
     }
 
     public async Task UpdateCompatibleWindowsReleaseAsync(
         GameInstall game, ModRelease release, string packagePath, CancellationToken ct = default,
-        IDependencyHost? dependencyHost = null)
+        IDependencyHost? dependencyHost = null, ISteamLaunchOptions? launchOptions = null)
     {
         // Files this mod added earlier are not part of the game when its launch is re-analyzed.
         var receipt = await receipts.LoadAsync(game.Game.GameId, release.PluginId);
@@ -49,18 +50,23 @@ public sealed class ProtonSteamInstallCoordinator(
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         using var adapted = await new ProtonWindowsPackageAdapter(logger)
             .PrepareAsync(game, release, packagePath, protonExecutable, ct, modFiles);
-        await UpdateAsync(game, adapted.Release, adapted.Path, ct, dependencyHost);
+        await UpdateAsync(game, adapted.Release, adapted.Path, ct, dependencyHost, launchOptions);
     }
 
+    /// <summary>
+    /// Installs the mod and its launch text. As with <see cref="UpdateAsync"/>, a running Steam
+    /// client can supply <paramref name="launchOptions"/> and apply the result itself.
+    /// </summary>
     public async Task InstallAsync(
         GameInstall game, ModRelease release, string packagePath, CancellationToken ct = default,
-        IDependencyHost? dependencyHost = null)
+        IDependencyHost? dependencyHost = null, ISteamLaunchOptions? launchOptions = null)
     {
         if (!OperatingSystem.IsLinux())
             throw new PlatformNotSupportedException("Proton Steam setup requires Linux.");
         EnsureGame(game, release);
         LinuxDependencySupport.EnsureSupported(game.Game);
-        steamConfig.EnsureSteamClosed();
+        var steamLaunchOptions = launchOptions ?? steamConfig;
+        steamLaunchOptions.EnsureWritable();
         if (!File.Exists(wrapperPath) ||
             (File.GetUnixFileMode(wrapperPath) &
              (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) == 0)
@@ -68,7 +74,7 @@ public sealed class ProtonSteamInstallCoordinator(
         if (!File.Exists(protonExecutable))
             throw new InvalidOperationException("The selected Proton executable is missing.");
         // Parse the account settings before installing any Windows runtime in the prefix.
-        await steamConfig.ReadLaunchOptionsAsync(game.Game.EffectiveSteamAppId!, ct);
+        await steamLaunchOptions.ReadLaunchOptionsAsync(game.Game.EffectiveSteamAppId!, ct);
         using var gameLock = LockGame(game, release.PluginId);
         var setupPath = SetupPath(game.Game.GameId, release.PluginId);
         if (File.Exists(setupPath))
@@ -111,7 +117,7 @@ public sealed class ProtonSteamInstallCoordinator(
             VerifyProxiesPresent(game, launch);
 
             var gameExe = PathSafety.CombineContained(game.InstallPath, game.Game.ExeName!.Replace('\\', '/'));
-            var plan = await steamConfig.PlanAsync(game.Game.EffectiveSteamAppId!, wrapperPath,
+            var plan = await steamLaunchOptions.PlanAsync(game.Game.EffectiveSteamAppId!, wrapperPath,
                 gameExe, game.InstallPath, launch, ct);
             var reloadedFiles = launch.ReloadedRoot is null
                 ? new List<OwnedProtonConfigFile>()
@@ -121,7 +127,7 @@ public sealed class ProtonSteamInstallCoordinator(
                 game.Game.EffectiveSteamAppId!, game.ProtonPrefixPath!, plan, reloadedFiles);
             await SaveStateAsync(setupPath, state);
             ProtonReloadedConfig.Apply(game, state.ReloadedFiles);
-            await steamConfig.InstallAsync(game.Game.EffectiveSteamAppId!, plan, ct);
+            await steamLaunchOptions.InstallAsync(game.Game.EffectiveSteamAppId!, plan, ct);
             logger.Information("Proton Steam setup complete for {PluginId}/{GameId}",
                 release.PluginId, game.Game.GameId);
         }
@@ -138,18 +144,24 @@ public sealed class ProtonSteamInstallCoordinator(
         }
     }
 
+    /// <summary>
+    /// Updates the mod and its launch text. By default the launch options are changed in the
+    /// account's settings file, which needs Steam closed; a running Steam client can supply
+    /// <paramref name="launchOptions"/> instead and apply the result itself.
+    /// </summary>
     public async Task UpdateAsync(
         GameInstall game, ModRelease release, string packagePath, CancellationToken ct = default,
-        IDependencyHost? dependencyHost = null)
+        IDependencyHost? dependencyHost = null, ISteamLaunchOptions? launchOptions = null)
     {
         EnsureGame(game, release);
         LinuxDependencySupport.EnsureSupported(game.Game);
-        steamConfig.EnsureSteamClosed();
+        var steamLaunchOptions = launchOptions ?? steamConfig;
+        steamLaunchOptions.EnsureWritable();
         using var gameLock = LockGame(game, release.PluginId);
         var state = await LoadStateAsync(game, release.PluginId);
         if (await receipts.LoadAsync(game.Game.GameId, release.PluginId) is null)
             throw new InvalidOperationException("The Proton setup record exists but its mod receipt is missing.");
-        var current = await steamConfig.ReadLaunchOptionsAsync(state.SteamAppId, ct);
+        var current = await steamLaunchOptions.ReadLaunchOptionsAsync(state.SteamAppId, ct);
 
         using var package = await packageInspector.PrepareAsync(packagePath, release, ct);
         var launch = package.Manifest.ProtonLaunch!;
@@ -216,7 +228,7 @@ public sealed class ProtonSteamInstallCoordinator(
         await SaveStateAsync(SetupPath(game.Game.GameId, release.PluginId),
             state with { Version = release.Version, Plan = nextPlan, ReloadedFiles = reloadedFiles });
         if (nextPlan.Installed != current)
-            await steamConfig.ReplaceAsync(state.SteamAppId, current, nextPlan.Installed, ct);
+            await steamLaunchOptions.ReplaceAsync(state.SteamAppId, current, nextPlan.Installed, ct);
         logger.Information("Proton mod updated to {Version} for {PluginId}/{GameId}",
             release.Version, release.PluginId, game.Game.GameId);
     }
@@ -242,17 +254,22 @@ public sealed class ProtonSteamInstallCoordinator(
     /// install. Only the manager's own launch text is removed; changed config files are kept
     /// in a recovery folder before the pre-install state is restored.
     /// </summary>
+    /// <summary>
+    /// Removes the mod and its launch text. As with <see cref="UpdateAsync"/>, a running Steam client
+    /// can supply <paramref name="steamLaunchOptions"/> and apply the result itself.
+    /// </summary>
     public async Task<ProtonUninstallResult> UninstallAsync(GameInstall game, string pluginId,
-        CancellationToken ct = default)
+        CancellationToken ct = default, ISteamLaunchOptions? steamLaunchOptions = null)
     {
-        steamConfig.EnsureSteamClosed();
+        var steam = steamLaunchOptions ?? steamConfig;
+        steam.EnsureWritable();
         using var gameLock = LockGame(game, pluginId);
         var state = await LoadStateAsync(game, pluginId);
-        var current = await steamConfig.ReadLaunchOptionsAsync(state.SteamAppId, ct);
+        var current = await steam.ReadLaunchOptionsAsync(state.SteamAppId, ct);
         LaunchOptionsOutcome launchOptions;
         if (current == state.Plan.Installed)
         {
-            await steamConfig.RestoreAsync(state.SteamAppId, state.Plan, ct);
+            await steam.RestoreAsync(state.SteamAppId, state.Plan, ct);
             launchOptions = LaunchOptionsOutcome.Restored;
         }
         else if (IsPrevious(current, state.Plan))
@@ -261,7 +278,7 @@ public sealed class ProtonSteamInstallCoordinator(
         }
         else if (current is not null && state.Plan.WithoutManagerText(current) is { } removal)
         {
-            await steamConfig.RestoreAsync(state.SteamAppId, removal, ct);
+            await steam.RestoreAsync(state.SteamAppId, removal, ct);
             launchOptions = LaunchOptionsOutcome.ManagerTextRemoved;
             logger.Information("Removed only the manager's launch text from edited Steam options for {AppId}",
                 state.SteamAppId);

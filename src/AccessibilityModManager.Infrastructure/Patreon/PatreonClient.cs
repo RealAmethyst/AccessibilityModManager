@@ -49,9 +49,11 @@ public sealed class PatreonClient
     /// spin up a one-shot loopback HTTP listener for the redirect, exchange the code for a
     /// token, and fetch the user's identity to populate the <see cref="PatreonAccount"/>.
     /// Cancellation token aborts the wait without leaking the listener.
+    /// <paramref name="openAuthorizePage"/> replaces the desktop browser, for a caller that shows
+    /// the page itself, such as Steam's own browser.
     /// </summary>
     public async Task<PatreonAccount> SignInAsync(
-        CancellationToken ct, IProgress<string>? progress = null)
+        CancellationToken ct, IProgress<string>? progress = null, Action<string>? openAuthorizePage = null)
     {
         var (verifier, challenge) = GeneratePkcePair();
         var state = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
@@ -73,7 +75,8 @@ public sealed class PatreonClient
                 $"&code_challenge_method=S256";
 
             _logger.Information("Opening Patreon authorize URL");
-            Process.Start(new ProcessStartInfo { FileName = authorizeUri, UseShellExecute = true });
+            if (openAuthorizePage is not null) openAuthorizePage(authorizeUri);
+            else Process.Start(new ProcessStartInfo { FileName = authorizeUri, UseShellExecute = true });
 
             // Wait for OUR redirect. Anything else arriving on this loopback port — a favicon
             // probe, a browser prefetch, another program, a stray '/?error=' — is answered and

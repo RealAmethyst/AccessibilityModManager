@@ -55,6 +55,48 @@ public sealed record SteamLaunchOptionsPlan(string Previous, string Installed)
         return !WasPresent && remaining.Trim() == CommandMarker ? null : remaining;
     }
 
+    /// <summary>
+    /// The value Steam must be given again when an install's or update's launch text never reached
+    /// Steam: null when <paramref name="current"/> already matches, otherwise <see cref="Installed"/>.
+    /// After an install Steam may still hold the options from before it; after an update, an older
+    /// version's launch text. Either way the user's own options must be unchanged. Anything else is refused.
+    /// </summary>
+    public string? ResyncFrom(string? current, bool afterInstall)
+    {
+        if (current == Installed) return null;
+        string? userOptions;
+        if (current is not null && ContainsManagerText(current)) userOptions = UserOptions(current);
+        else if (afterInstall) userOptions = current;
+        else
+            throw new InvalidOperationException(
+                "Steam's launch options no longer contain the mod's launch text. " +
+                "Update or reinstall the mod from the Accessibility Mod Manager.");
+        if (NoUserOptions(userOptions) ? !NoUserOptions(UserOptions(Installed)) : userOptions != UserOptions(Installed))
+            throw new InvalidOperationException(
+                "Steam's launch options changed after the mod was updated. " +
+                "Review them in the game's Steam properties, or reinstall the mod from the Accessibility Mod Manager.");
+        return Installed;
+    }
+
+    /// <summary>
+    /// The value Steam must be given when an uninstall finished but its launch options never
+    /// reached Steam: <paramref name="current"/> without the manager's text, or null when the
+    /// manager's text is already gone. Refuses a value naming the launcher in an unexpected form.
+    /// </summary>
+    public static string? AfterUninstall(string? current)
+    {
+        if (current is null || !ContainsManagerText(current)) return null;
+        var remaining = RemoveManagerText(current) ?? throw new InvalidOperationException(
+            "Steam's launch option names the mod launcher in an unexpected form. " +
+            "Remove the launcher text from the game's Steam launch options.");
+        return NoUserOptions(remaining) ? string.Empty : remaining;
+    }
+
+    // Steam reports an empty value where its settings file may have none, and the manager's text
+    // removed from a value that had no options of the user's leaves the bare marker.
+    private static bool NoUserOptions(string? options) =>
+        string.IsNullOrWhiteSpace(options) || options.Trim() == CommandMarker;
+
     private const string CommandMarker = "%command%";
     private const string WrapperFileName = "steam-proton-launch";
     // Arguments after the wrapper, up to and including "--", in the two formats the manager writes.

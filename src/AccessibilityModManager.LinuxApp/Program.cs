@@ -8,13 +8,15 @@ namespace AccessibilityModManager.LinuxApp;
 internal static class Program
 {
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
         if (!OperatingSystem.IsLinux())
             throw new PlatformNotSupportedException("Use the Windows manager on Windows.");
+        if (args.Length > 0 && args[0] == HeadlessCommand.Flag)
+            return HeadlessCommand.RunAsync(args[1..], Console.Out).GetAwaiter().GetResult();
         if (LinuxInstallCommand.TryRun(args, LinuxApplication.Manager, out var installError))
         {
-            if (installError is null || args[0] == "--install") return;
+            if (installError is null || args[0] == "--install") return 0;
 
         }
         AppBuilder.Configure<Application>()
@@ -42,5 +44,6 @@ internal static class Program
                 window.Show();
                 app.Run(window);
             }, args);
+        return 0;
     }
 }

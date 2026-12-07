@@ -20,7 +20,7 @@ namespace AccessibilityModManager.LinuxApp;
 
 internal sealed class MainWindow : Window
 {
-    private readonly ILogger logger = CreateLogger();
+    private readonly ILogger logger = ManagerLog.Create("linux-manager-");
     private readonly HttpClient httpClient = new();
     private readonly SecretServicePatreonAccountStore patreonStore = new();
     private readonly PatreonService patreon;
@@ -585,47 +585,23 @@ internal sealed class MainWindow : Window
         sourceBusy = true;
         try
         {
-            var configService = new ConfigService(logger);
-            var config = await configService.LoadAsync();
-            var registry = (await new PluginRegistryClient(httpClient, logger,
-                new RegistrySignatureVerifier(RegistryTrustKey.PublicKeyPem, logger))
-                .FetchRegistryAsync(new Uri(config.PluginRegistryUrl))).Value;
-            var installed = await new ReceiptStore(logger).InstalledPluginIdsAsync();
-            var preview = await new UserSourceAdder(new PluginRepoClient(httpClient, logger), logger)
-                .PreviewAsync(address, registry.Plugins, config.UserPluginSources,
-                    installed, config.KnownPluginAddresses);
+            var changes = new UserSourceChanges(httpClient, logger);
+            var addition = await changes.PrepareAsync(address);
+            var preview = addition.Preview;
             if (!preview.CanAdd)
             {
                 ReportAuthorStatus("That source wasn't added. " + preview.Refusal);
                 return;
             }
 
-            var warning = $"{preview.DisplayName} offers {preview.GameCount} mods.\n\n" +
-                "Anyone can publish a source. This source has not been reviewed by Amethyst. " +
-                "If you later install one of its mods, it can put files in game folders and run " +
-                "supported setup steps with your user account's permissions. Adding the source " +
-                "installs nothing now. Only add it if you trust its author.\n\n" +
-                $"Developer: {preview.DisplayName}\nDeveloper id: {preview.PluginId}\n" +
-                $"Address: {preview.IndexUrl}";
-            if (!await ConfirmationDialog.ShowAsync(this, "Add a source you trust?", warning,
-                    "I understand, add source"))
+            if (!await ConfirmationDialog.ShowAsync(this, "Add a source you trust?",
+                    UserSourceChanges.TrustWarning(preview), "I understand, add source"))
             {
                 ReportAuthorStatus("Cancelled. Nothing was added.");
                 return;
             }
 
-            var committed = false;
-            await configService.UpdateAsync(current =>
-            {
-                if (CatalogSourceResolver.CanAdd(registry.Plugins, current.UserPluginSources,
-                        installed, preview.PluginId, preview.IndexUrl,
-                        current.KnownPluginAddresses) is not null) return;
-                current.UserPluginSources.Add(UserSourceAdder.Accept(preview, DateTimeOffset.UtcNow));
-                current.KnownPluginGameIds.Remove(UserPluginSource.AcceptanceKey(preview.PluginId, preview.IndexUrl));
-                current.KnownPluginAddresses[preview.PluginId] = preview.IndexUrl;
-                committed = true;
-            });
-            if (!committed)
+            if (!await changes.CommitAsync(addition))
             {
                 ReportAuthorStatus("That source wasn't added because its developer id is now in use.");
                 return;
@@ -682,10 +658,7 @@ internal sealed class MainWindow : Window
                 ReportAuthorStatus(name + " was kept. Nothing was removed.");
                 return;
             }
-            await new ConfigService(logger).UpdateAsync(config =>
-                config.UserPluginSources.RemoveAll(item =>
-                    string.Equals(SafeId.Canonical(item.PluginId), SafeId.Canonical(source.PluginId),
-                        StringComparison.OrdinalIgnoreCase)));
+            await new UserSourceChanges(httpClient, logger).RemoveAsync(source.PluginId);
             await RefreshModsAsync(focusList: false);
             ReportAuthorStatus($"Removed {name}. Mods you already installed are still installed.");
         }
@@ -872,7 +845,7 @@ internal sealed class MainWindow : Window
         void UpdateActions()
         {
             var release = (versionChoice.SelectedItem as ReleaseChoice)?.Release;
-            var reason = release is null ? "Choose a release." : InstallUnavailableReason(mod, release);
+            var reason = release is null ? "Choose a release." : mod.InstallUnavailableReason(release);
             availability.Text = reason ?? "";
             install.IsVisible = mod.InstalledVersion is null;
             install.IsEnabled = release is not null && reason is null && mod.InstalledVersion is null;
@@ -881,11 +854,7 @@ internal sealed class MainWindow : Window
                 (mod.InstalledTarget is ReleaseTarget.Linux or ReleaseTarget.XivLauncher || mod.OwnSetup is not null);
             update.IsVisible = mod.InstalledVersion is not null && release is not null &&
                 VersionComparer.Instance.Compare(release.Version, mod.InstalledVersion) != 0;
-            update.IsEnabled = update.IsVisible && reason is null &&
-                ReleaseTarget.Normalize(mod.InstalledTarget) ==
-                (ReleaseTarget.ForRuntime(release?.TargetPlatform) is ReleaseTarget.Linux or ReleaseTarget.XivLauncher
-                    ? ReleaseTarget.ForRuntime(release?.TargetPlatform) : ReleaseTarget.Proton) &&
-                (mod.InstalledTarget is ReleaseTarget.Linux or ReleaseTarget.XivLauncher || mod.OwnSetup is not null);
+            update.IsEnabled = update.IsVisible && reason is null && mod.CanUpdateTo(release!);
             update.Content = release is not null && mod.InstalledVersion is not null &&
                 VersionComparer.Instance.Compare(release.Version, mod.InstalledVersion) < 0
                     ? "Downgrade" : "Update";
@@ -916,41 +885,6 @@ internal sealed class MainWindow : Window
             if (currentMod != mod) return;
             if (completionMessage is null) back.Focus(); else detailsStatus.Focus();
         });
-    }
-
-    private static string? InstallUnavailableReason(LinuxModEntry mod, ModRelease release)
-    {
-        if (mod.Install is null) return "Choose the game's installation folder first.";
-        var target = ReleaseTarget.ForRuntime(release.TargetPlatform);
-        if (target == ReleaseTarget.XivLauncher)
-        {
-            if (mod.OwnSetup is not null || mod.OtherSetup is not null)
-                return "Remove the existing Proton launch setup before installing XIVLauncher.";
-            if (!mod.Game.Dependencies.Any(d => d.Fix?.Xlm is not null))
-                return "The author needs to add the XIVLauncher on Linux (XLM) dependency.";
-            try { _ = XivLauncherPaths.Resolve(mod.Install); return null; }
-            catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException) { return ex.Message; }
-        }
-        if (target == ReleaseTarget.Windows && mod.Game.Dependencies.Any(d => d.Fix?.Xlm is not null))
-            return "Choose an XIVLauncher on Linux release. This Windows package uses a different launcher setup.";
-        if (target == ReleaseTarget.Linux)
-        {
-            if (string.IsNullOrWhiteSpace(mod.Game.LinuxExeName))
-                return "This catalog has no native Linux executable for the game.";
-            var executable = PathSafety.CombineContained(mod.Install.InstallPath,
-                mod.Game.LinuxExeName.Replace('\\', '/'));
-            return File.Exists(executable) ? null : "The native Linux executable is missing from this game folder.";
-        }
-        if (string.IsNullOrWhiteSpace(mod.Game.EffectiveSteamAppId) || mod.Install.SteamRootPath is null)
-            return "This Windows release needs a game detected through Steam for Proton setup.";
-        if (mod.Install.ProtonPrefixPath is null)
-            return "Launch the game once through Steam with Proton, then refresh Mods.";
-        if (mod.OtherSetup is not null)
-            return mod.OtherSetup.PluginId == mod.Author.Id
-                ? "An earlier local installation of this mod already owns the Steam setup. " +
-                  "Keep using Steam Play; its ownership must be migrated before an update."
-                : "Another author owns this game's Steam mod setup.";
-        return null;
     }
 
     private sealed record ReleaseChoice(ModRelease Release)
@@ -1455,16 +1389,6 @@ internal sealed class MainWindow : Window
         target ??= page.Content == tabs && tabs.SelectedIndex == 2 ? settingsStatus : activeDetailsStatus;
         if (target is null) ShowMessage(ex.Message, focus: true);
         else { target.Text = ex.Message; target.Focus(); }
-    }
-
-    private static ILogger CreateLogger()
-    {
-        var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "AccessibilityModManager", "logs");
-        Directory.CreateDirectory(logs);
-        return new LoggerConfiguration().MinimumLevel.Information()
-            .WriteTo.File(Path.Combine(logs, "linux-manager-.log"), rollingInterval: RollingInterval.Day)
-            .CreateLogger();
     }
 
     private sealed record AuthorRow(LinuxAuthorEntry Author)

@@ -156,9 +156,10 @@ public sealed class PatreonService
         }
     }
 
-    public async Task SignInAsync(CancellationToken ct, IProgress<string>? progress = null)
+    public async Task SignInAsync(CancellationToken ct, IProgress<string>? progress = null,
+        Action<string>? openAuthorizePage = null)
     {
-        var account = await _client.SignInAsync(ct, progress);
+        var account = await _client.SignInAsync(ct, progress, openAuthorizePage);
         progress?.Report("Saving Patreon sign-in...");
         await _store.SaveAsync(account);
         _sessionGeneration++;

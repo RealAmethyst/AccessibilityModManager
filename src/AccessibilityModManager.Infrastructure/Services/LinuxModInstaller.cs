@@ -1,14 +1,14 @@
+using AccessibilityModManager.Core.Interfaces;
 using AccessibilityModManager.Core.Models;
 using AccessibilityModManager.Infrastructure.Detection;
 using AccessibilityModManager.Infrastructure.Installer;
 using AccessibilityModManager.Infrastructure.Patreon;
 using AccessibilityModManager.Infrastructure.Security;
-using AccessibilityModManager.Infrastructure.Services;
 using Serilog;
 
-namespace AccessibilityModManager.LinuxApp;
+namespace AccessibilityModManager.Infrastructure.Services;
 
-internal sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
+public sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
 {
     public static IReadOnlyList<SteamAccountConfig> FindAccounts(GameInstall game) =>
         SteamLocalConfigLocator.Find(game.SteamRootPath
@@ -34,11 +34,13 @@ internal sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
 
     public async Task InstallAsync(LinuxModEntry mod, ModRelease release,
         SteamAccountConfig? account, string? proton, bool update,
-        DependencyDialogHost dependencyHost, PatreonService patreon,
+        IDependencyHost dependencyHost, PatreonService patreon,
         string? localPackagePath = null, IProgress<ProgressInfo>? progress = null,
-        CancellationToken ct = default)
+        ISteamLaunchOptions? launchOptions = null, CancellationToken ct = default)
     {
         var target = ReleaseTarget.ForRuntime(release.TargetPlatform);
+        if (launchOptions is not null && target == ReleaseTarget.XivLauncher)
+            throw new InvalidOperationException("XIVLauncher setups cannot use launch options supplied by a running Steam client.");
         var game = target == ReleaseTarget.XivLauncher ? RequireInstall(mod) :
             target == ReleaseTarget.Linux ? RequireNativeGame(mod) : RequireProtonGameWithExecutable(mod);
         var packagePath = Path.Combine(Path.GetTempPath(),
@@ -94,14 +96,14 @@ internal sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
             if (target == ReleaseTarget.Windows)
             {
                 if (update)
-                    await coordinator.UpdateCompatibleWindowsReleaseAsync(game, release, packagePath, ct, dependencyHost);
+                    await coordinator.UpdateCompatibleWindowsReleaseAsync(game, release, packagePath, ct, dependencyHost, launchOptions);
                 else
-                    await coordinator.InstallCompatibleWindowsReleaseAsync(game, release, packagePath, ct, dependencyHost);
+                    await coordinator.InstallCompatibleWindowsReleaseAsync(game, release, packagePath, ct, dependencyHost, launchOptions);
             }
             else if (update)
-                await coordinator.UpdateAsync(game, release, packagePath, ct, dependencyHost);
+                await coordinator.UpdateAsync(game, release, packagePath, ct, dependencyHost, launchOptions);
             else
-                await coordinator.InstallAsync(game, release, packagePath, ct, dependencyHost);
+                await coordinator.InstallAsync(game, release, packagePath, ct, dependencyHost, launchOptions);
         }
         finally
         {
@@ -111,10 +113,12 @@ internal sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
 
     /// <summary>Returns the Steam setup outcome for a Proton mod, or null for other targets.</summary>
     public async Task<ProtonUninstallResult?> UninstallAsync(LinuxModEntry mod, SteamAccountConfig? account,
-        string? proton, CancellationToken ct = default)
+        string? proton, CancellationToken ct = default, ISteamLaunchOptions? launchOptions = null)
     {
         if (mod.InstalledTarget == ReleaseTarget.XivLauncher)
         {
+            if (launchOptions is not null)
+                throw new InvalidOperationException("XIVLauncher setups cannot use launch options supplied by a running Steam client.");
             await CreateXivLauncherSetup().UninstallAsync(RequireInstall(mod), ct);
             return null;
         }
@@ -127,7 +131,7 @@ internal sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
             throw new InvalidOperationException("The installed mod has no verified Steam setup record. It was left untouched.");
         return await CreateCoordinator(account ?? throw new InvalidOperationException("Choose a Steam account."),
                 proton ?? throw new InvalidOperationException("Choose a Proton version."))
-            .UninstallAsync(RequireProtonGame(mod), mod.Author.Id, ct);
+            .UninstallAsync(RequireProtonGame(mod), mod.Author.Id, ct, launchOptions);
     }
 
     public Task CompleteInterruptedAsync(LinuxModEntry mod, SteamAccountConfig account, string proton,

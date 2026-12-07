@@ -9,7 +9,7 @@ namespace AccessibilityModManager.Infrastructure.Services;
 /// Writes a prepared launch-option change only while Steam is closed. Each write replaces the
 /// VDF atomically and preserves all unrelated text and the file's Unix permissions.
 /// </summary>
-public sealed class SteamLocalConfigStore(string configPath, Func<bool>? steamIsRunning = null)
+public sealed class SteamLocalConfigStore(string configPath, Func<bool>? steamIsRunning = null) : ISteamLaunchOptions
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly Func<bool> _steamIsRunning = steamIsRunning ??
@@ -21,6 +21,8 @@ public sealed class SteamLocalConfigStore(string configPath, Func<bool>? steamIs
             throw new InvalidOperationException(
                 "Close Steam before the manager changes its saved launch options, then reopen Steam afterward.");
     }
+
+    void ISteamLaunchOptions.EnsureWritable() => EnsureSteamClosed();
 
     public async Task<string?> ReadLaunchOptionsAsync(string appId, CancellationToken ct = default)
     {

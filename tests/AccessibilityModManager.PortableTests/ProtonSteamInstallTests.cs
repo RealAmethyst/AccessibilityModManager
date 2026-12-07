@@ -14,6 +14,7 @@ public sealed class ProtonSteamInstallTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "amm-proton-test-" + Guid.NewGuid().ToString("N"));
     private readonly ILogger logger = new LoggerConfiguration().CreateLogger();
+    private bool steamRunning;
 
     [Fact]
     public async Task RealInstallerAndSteamSetupRestoreTheirOwnedChanges()
@@ -283,34 +284,7 @@ public sealed class ProtonSteamInstallTests : IDisposable
     {
         if (!OperatingSystem.IsLinux()) return;
         var setup = await InstallReloadedSetupAsync();
-        var updatePath = Path.Combine(root, "reloaded-update.zip");
-        using (var stream = File.Create(updatePath))
-        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
-        {
-            Write(zip, "manifest.json", """
-                {"gameId":"example","pluginId":"amethyst","modVersion":"1.1.0",
-                 "targetPlatform":"proton",
-                 "protonLaunch":{"steamAppId":"123","gameDisplayName":"Example Game",
-                     "gameExecutable":"Game.exe",
-                     "launcherPath":"Launcher.exe","bridgeDirectory":"prism-wine",
-                     "windowsDesktopRuntimeVersion":"9.0.20"},
-                 "installActions":[
-                     {"type":"copyFile","source":"Launcher.exe","target":"Launcher.exe"},
-                     {"type":"copyFolder","sourceDir":"prism-wine","targetDir":"prism-wine"},
-                     {"type":"copyFolder","sourceDir":"Reloaded-II","targetDir":"Reloaded-II"}]}
-                """);
-            Write(zip, "files/Launcher.exe", "launcher 1.1");
-            Write(zip, "files/prism-wine/prism_orca_bridge.dll.so", "bridge");
-            Write(zip, "files/Reloaded-II/Loader/X64/Reloaded.Mod.Loader.dll", "loader");
-            Write(zip, "files/Reloaded-II/Mods/Example.Mod/ModConfig.json", """{"ModId":"Example.Mod","SupportedAppId":["Game.exe"]}""");
-            Write(zip, "files/Reloaded-II/Apps/game.exe/AppConfig.json", "package config");
-        }
-        var update = new ModRelease
-        {
-            GameId = "example", PluginId = "amethyst", Version = "1.1.0", Channel = "stable",
-            TargetPlatform = ReleaseTarget.Proton,
-            Sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(updatePath)))
-        };
+        var (updatePath, update) = WriteReloadedUpdate();
 
         await setup.Coordinator.UpdateAsync(setup.Game, update, updatePath);
 
@@ -341,10 +315,243 @@ public sealed class ProtonSteamInstallTests : IDisposable
         Assert.Null(await setup.Receipts.LoadAsync("example", "amethyst"));
     }
 
+    /// <summary>Version 1.1.0 of the Reloaded setup's mod, whose own launcher now owns its loader configuration.</summary>
+    private (string Path, ModRelease Release) WriteReloadedUpdate()
+    {
+        var updatePath = Path.Combine(root, "reloaded-update.zip");
+        using (var stream = File.Create(updatePath))
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+        {
+            Write(zip, "manifest.json", """
+                {"gameId":"example","pluginId":"amethyst","modVersion":"1.1.0",
+                 "targetPlatform":"proton",
+                 "protonLaunch":{"steamAppId":"123","gameDisplayName":"Example Game",
+                     "gameExecutable":"Game.exe",
+                     "launcherPath":"Launcher.exe","bridgeDirectory":"prism-wine",
+                     "windowsDesktopRuntimeVersion":"9.0.20"},
+                 "installActions":[
+                     {"type":"copyFile","source":"Launcher.exe","target":"Launcher.exe"},
+                     {"type":"copyFolder","sourceDir":"prism-wine","targetDir":"prism-wine"},
+                     {"type":"copyFolder","sourceDir":"Reloaded-II","targetDir":"Reloaded-II"}]}
+                """);
+            Write(zip, "files/Launcher.exe", "launcher 1.1");
+            Write(zip, "files/prism-wine/prism_orca_bridge.dll.so", "bridge");
+            Write(zip, "files/Reloaded-II/Loader/X64/Reloaded.Mod.Loader.dll", "loader");
+            Write(zip, "files/Reloaded-II/Mods/Example.Mod/ModConfig.json", """{"ModId":"Example.Mod","SupportedAppId":["Game.exe"]}""");
+            Write(zip, "files/Reloaded-II/Apps/game.exe/AppConfig.json", "package config");
+        }
+        var update = new ModRelease
+        {
+            GameId = "example", PluginId = "amethyst", Version = "1.1.0", Channel = "stable",
+            TargetPlatform = ReleaseTarget.Proton,
+            Sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(updatePath)))
+        };
+        return (updatePath, update);
+    }
+
+    [Fact]
+    public async Task UpdateWithSteamRunningHandsTheNewLaunchOptionsToSteam()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var setup = await InstallReloadedSetupAsync();
+        var (updatePath, update) = WriteReloadedUpdate();
+        var installed = SteamLocalConfigEditor.Read(File.ReadAllText(setup.ConfigPath), "123")!;
+        var configBefore = File.ReadAllText(setup.ConfigPath);
+        steamRunning = true;
+        // Steam holds the user's later edit in memory; its settings file has not been written yet.
+        var live = new SteamClientLaunchOptions("123", installed + " -novid", _ => false);
+
+        await setup.Coordinator.UpdateAsync(setup.Game, update, updatePath, launchOptions: live);
+
+        Assert.Equal(configBefore, File.ReadAllText(setup.ConfigPath));
+        Assert.Equal("launcher 1.1", File.ReadAllText(Path.Combine(setup.Game.InstallPath, "Launcher.exe")));
+        var requested = Assert.IsType<string>(live.Requested);
+        Assert.NotEqual(installed + " -novid", requested);
+        Assert.Contains("--amm-v1 replaceExecutable", requested);
+        Assert.EndsWith("%command% -novid", requested);
+
+        // Steam saves the applied value itself; uninstall then restores the user's own options.
+        steamRunning = false;
+        File.WriteAllText(setup.ConfigPath, setup.Config.Replace(
+            "\"PROTON_LOG=1 %command%\"", "\"" + requested.Replace("\"", "\\\"") + "\""));
+        var result = await setup.Coordinator.UninstallAsync(setup.Game, "amethyst");
+        Assert.Equal(LaunchOptionsOutcome.Restored, result.LaunchOptions);
+        Assert.Equal("PROTON_LOG=1 %command% -novid",
+            SteamLocalConfigEditor.Read(File.ReadAllText(setup.ConfigPath), "123"));
+    }
+
+    [Fact]
+    public async Task InstallWithSteamRunningHandsTheLaunchOptionsToSteam()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        steamRunning = true;
+        var live = new SteamClientLaunchOptions("123", "PROTON_LOG=1 %command%", _ => false);
+
+        var setup = await InstallReloadedSetupAsync(live);
+
+        Assert.Equal(setup.Config, File.ReadAllText(setup.ConfigPath));
+        var requested = Assert.IsType<string>(live.Requested);
+        Assert.StartsWith("PROTON_LOG=1 ", requested);
+        Assert.Contains("--amm-v1 replaceExecutable", requested);
+        Assert.EndsWith("-- %command%", requested);
+        Assert.NotNull(await setup.Receipts.LoadAsync("example", "amethyst"));
+        // A hand-off that never reached Steam is recovered from the setup record alone.
+        var record = ProtonSteamSetupLookup.Load(Path.Combine(root, "setups"), "amethyst", "example");
+        Assert.NotNull(record);
+        Assert.Equal(requested, record.Plan.ResyncFrom("PROTON_LOG=1 %command%", afterInstall: true));
+        Assert.Null(ProtonSteamSetupLookup.Load(Path.Combine(root, "setups"), "amethyst", "other"));
+
+        // Steam saves the applied value; uninstall with Steam closed restores the user's options.
+        steamRunning = false;
+        File.WriteAllText(setup.ConfigPath, setup.Config.Replace(
+            "\"PROTON_LOG=1 %command%\"", "\"" + requested.Replace("\"", "\\\"") + "\""));
+        var result = await setup.Coordinator.UninstallAsync(setup.Game, "amethyst");
+        Assert.Equal(LaunchOptionsOutcome.Restored, result.LaunchOptions);
+        Assert.Equal(setup.Config, File.ReadAllText(setup.ConfigPath));
+    }
+
+    [Fact]
+    public async Task UninstallWithSteamRunningHandsTheUserOptionsBackToSteam()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var setup = await InstallReloadedSetupAsync();
+        var installed = SteamLocalConfigEditor.Read(File.ReadAllText(setup.ConfigPath), "123")!;
+        var configBefore = File.ReadAllText(setup.ConfigPath);
+        steamRunning = true;
+        var live = new SteamClientLaunchOptions("123", installed, _ => false);
+
+        var result = await setup.Coordinator.UninstallAsync(setup.Game, "amethyst", steamLaunchOptions: live);
+
+        Assert.Equal(LaunchOptionsOutcome.Restored, result.LaunchOptions);
+        Assert.Equal("PROTON_LOG=1 %command%", live.Requested);
+        Assert.Equal(configBefore, File.ReadAllText(setup.ConfigPath));
+        Assert.False(File.Exists(setup.AppConfig));
+        Assert.Null(await setup.Receipts.LoadAsync("example", "amethyst"));
+        Assert.Null(ProtonSteamSetupLookup.Load(Path.Combine(root, "setups"), "amethyst", "example"));
+        // A hand-off that never reached Steam is recovered from Steam's value alone.
+        Assert.Equal("PROTON_LOG=1 %command%", SteamLaunchOptionsPlan.AfterUninstall(installed));
+    }
+
+    [Fact]
+    public void AfterUninstallRemovesOnlyTheManagersText()
+    {
+        Assert.Equal("", SteamLaunchOptionsPlan.AfterUninstall(
+            "'/a/steam-proton-launch' --amm-v1 direct '/g/Game.exe' '-' '-' '-' 0 -- %command%"));
+        Assert.Equal("gamemoderun %command% -novid", SteamLaunchOptionsPlan.AfterUninstall(
+            "gamemoderun '/a/steam-proton-launch' --amm-v1 direct '/g/Game.exe' '-' '-' '-' 0 -- %command% -novid"));
+        Assert.Null(SteamLaunchOptionsPlan.AfterUninstall("gamemoderun %command%"));
+        Assert.Null(SteamLaunchOptionsPlan.AfterUninstall(""));
+        Assert.Throws<InvalidOperationException>(() =>
+            SteamLaunchOptionsPlan.AfterUninstall("'/a/steam-proton-launch' --amm-v1 direct %command%"));
+    }
+
+    [Fact]
+    public async Task UpdateThroughTheSettingsFileStillRequiresSteamClosed()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var setup = await InstallReloadedSetupAsync();
+        var (updatePath, update) = WriteReloadedUpdate();
+        var configBefore = File.ReadAllText(setup.ConfigPath);
+        steamRunning = true;
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            setup.Coordinator.UpdateAsync(setup.Game, update, updatePath));
+
+        Assert.StartsWith("Close Steam", refused.Message);
+        Assert.Equal(configBefore, File.ReadAllText(setup.ConfigPath));
+        Assert.Equal("launcher", File.ReadAllText(Path.Combine(setup.Game.InstallPath, "Launcher.exe")));
+    }
+
+    [Fact]
+    public async Task UpdateWithSteamRunningRefusesWhileTheGameRuns()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var setup = await InstallReloadedSetupAsync();
+        var (updatePath, update) = WriteReloadedUpdate();
+        var installed = SteamLocalConfigEditor.Read(File.ReadAllText(setup.ConfigPath), "123")!;
+        steamRunning = true;
+        string? checkedApp = null;
+        var live = new SteamClientLaunchOptions("123", installed, appId => { checkedApp = appId; return true; });
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            setup.Coordinator.UpdateAsync(setup.Game, update, updatePath, launchOptions: live));
+
+        Assert.Equal("Close the game before updating its mod.", refused.Message);
+        Assert.Equal("123", checkedApp);
+        Assert.Null(live.Requested);
+        Assert.Equal("launcher", File.ReadAllText(Path.Combine(setup.Game.InstallPath, "Launcher.exe")));
+    }
+
+    [Fact]
+    public void ResyncGivesTheNewLaunchTextOnlyWhileTheUserOptionsAreUnchanged()
+    {
+        const string stale = "PROTON_LOG=1 '/a/steam-proton-launch' --amm-v1 direct '/g/Game.exe' '-' '-' '-' 1 -- %command%";
+        var plan = new SteamLaunchOptionsPlan("PROTON_LOG=1 %command%",
+            "PROTON_LOG=1 '/a/steam-proton-launch' --amm-v1 direct '/g/Game.exe' '-' '-' '-' 0 -- %command%")
+        {
+            WasPresent = true
+        };
+
+        Assert.Null(plan.ResyncFrom(plan.Installed, afterInstall: false));
+        Assert.Equal(plan.Installed, plan.ResyncFrom(stale, afterInstall: false));
+        Assert.Throws<InvalidOperationException>(() => plan.ResyncFrom(stale + " -novid", afterInstall: false));
+        // After an update, Steam without the mod's text means the player removed it.
+        Assert.Throws<InvalidOperationException>(() => plan.ResyncFrom("PROTON_LOG=1 %command%", afterInstall: false));
+        Assert.Throws<InvalidOperationException>(() => plan.ResyncFrom(null, afterInstall: false));
+        // After an install, Steam may still hold the options from before it.
+        Assert.Equal(plan.Installed, plan.ResyncFrom("PROTON_LOG=1 %command%", afterInstall: true));
+        Assert.Throws<InvalidOperationException>(() => plan.ResyncFrom("gamemoderun %command%", afterInstall: true));
+
+        // Steam reports "" for a game without launch options, so a Steam-applied install plans from "".
+        const string olderText = "'/a/steam-proton-launch' --amm-v1 direct '/g/Game.exe' '-' '-' '-' 1 -- %command%";
+        var fromEmpty = new SteamLaunchOptionsPlan("",
+            "'/a/steam-proton-launch' --amm-v1 direct '/g/Game.exe' '-' '-' '-' 0 -- %command%") { WasPresent = true };
+        Assert.Equal(fromEmpty.Installed, fromEmpty.ResyncFrom(olderText, afterInstall: false));
+        Assert.Equal(fromEmpty.Installed, fromEmpty.ResyncFrom("", afterInstall: true));
+        Assert.Equal(fromEmpty.Installed, fromEmpty.ResyncFrom(null, afterInstall: true));
+        Assert.Throws<InvalidOperationException>(() => fromEmpty.ResyncFrom(olderText + " -novid", afterInstall: false));
+        Assert.Throws<InvalidOperationException>(() => fromEmpty.ResyncFrom("-novid %command%", afterInstall: true));
+    }
+
+    [Fact]
+    public async Task SteamGameProcessesFindAProcessByItsSteamAppId()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var appId = "9" + Random.Shared.NextInt64(100_000_000, 999_999_999);
+        Assert.False(SteamGameProcesses.IsRunning(appId));
+        var start = new System.Diagnostics.ProcessStartInfo("sleep", "30") { UseShellExecute = false };
+        start.Environment["SteamAppId"] = appId;
+        using var game = System.Diagnostics.Process.Start(start)!;
+        try
+        {
+            Assert.True(SteamGameProcesses.IsRunning(appId));
+            Assert.False(SteamGameProcesses.IsRunning(appId + "0"));
+        }
+        finally
+        {
+            game.Kill();
+            await game.WaitForExitAsync();
+        }
+        Assert.False(SteamGameProcesses.IsRunning(appId));
+    }
+
+    [Fact]
+    public async Task SteamClientLaunchOptionsRefuseAnotherGameOrAChangedValue()
+    {
+        var live = new SteamClientLaunchOptions("123", "gamemoderun %command%", _ => false);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => live.ReadLaunchOptionsAsync("124"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            live.ReplaceAsync("123", "PROTON_LOG=1 %command%", "replacement %command%"));
+        Assert.Null(live.Requested);
+        await live.ReplaceAsync("123", "gamemoderun %command%", "replacement %command%");
+        Assert.Equal("replacement %command%", live.Requested);
+    }
+
     private sealed record ReloadedSetup(ProtonSteamInstallCoordinator Coordinator, GameInstall Game,
         ReceiptStore Receipts, string ConfigPath, string Config, string AppConfig, string Pointer);
 
-    private async Task<ReloadedSetup> InstallReloadedSetupAsync()
+    private async Task<ReloadedSetup> InstallReloadedSetupAsync(SteamClientLaunchOptions? launchOptions = null)
     {
         var steamRoot = Path.Combine(root, "Steam");
         var gamePath = Path.Combine(root, "Game");
@@ -416,9 +623,9 @@ public sealed class ProtonSteamInstallTests : IDisposable
             engine, receipts, new ProtonPackageInspector(logger),
             new ProtonWindowsDesktopRuntime(new HttpClient(), Path.Combine(root, "runtime-cache")),
             new ProtonVisualCppRuntime(new HttpClient(), Path.Combine(root, "runtime-cache")),
-            new SteamLocalConfigStore(configPath, () => false), Path.Combine(root, "setups"),
+            new SteamLocalConfigStore(configPath, () => steamRunning), Path.Combine(root, "setups"),
             wrapper, proton, logger);
-        await coordinator.InstallAsync(game, release, packagePath);
+        await coordinator.InstallAsync(game, release, packagePath, launchOptions: launchOptions);
         var appConfig = Path.Combine(gamePath, "Reloaded-II", "Apps", "game.exe", "AppConfig.json");
         var pointer = Path.Combine(roaming, "Reloaded-Mod-Loader-II", "ReloadedII.json");
         Assert.True(File.Exists(appConfig));
