@@ -19,6 +19,97 @@ the manager. Windows and Linux select only their own update package.
 
 The authoring tool is a separate command-line download: `amm-author-{version}-linux-x64.zip` or `amm-author-{version}-win-x64.zip`. Each ZIP includes its runtime and full `docs` folder.
 
+## Use it from Steam on Linux
+
+The Steam plugin puts the mod manager inside Steam's Big Picture mode and the Steam Deck's Game Mode. From Steam you can:
+
+- see your installed mods and update them
+- install mods from the catalog
+- uninstall mods
+- add and remove sources
+- choose stable or beta releases, and sign in to Patreon
+
+You don't open the manager's window for any of this. The plugin uses the Linux manager in the background, so the manager must be installed.
+
+The plugin is for Linux only. It has been tested on desktop Linux. It should also work on SteamOS and the Steam Deck, but that is not tested yet. It does not work on Windows: Decky Loader, which runs the plugin, only supports Windows through unofficial ports, and the manager's Steam support is part of the Linux version.
+
+### What you need
+
+- **The Linux manager.** Install it as described in "Install on Linux" above. On a Steam Deck, do this in Desktop Mode.
+- **Decky Loader.** This is a community plugin loader for Steam. Step 1 below installs it.
+- **A screen reader in Big Picture**, if you use one:
+  - On SteamOS and the Steam Deck, use Steam's built-in screen reader, in Steam's accessibility settings.
+  - On desktop Linux with Orca, start Orca first, then start Steam in Big Picture with screen reader support:
+
+    ```bash
+    steam -cef-force-accessibility -gamepadui
+    ```
+
+### Step 1: Install Decky Loader
+
+Open a terminal and run Decky Loader's official installer. It asks for your password.
+
+```bash
+curl -L https://github.com/SteamDeckHomebrew/decky-installer/releases/latest/download/install_release.sh | sh
+```
+
+The installer adds a system service that starts with your computer. It also turns on Steam's remote debugging, which Decky Loader uses to add itself to Steam. That connection is only reachable from your own computer.
+
+Restart Steam when the installer finishes.
+
+### Step 2: Install the plugin
+
+1. Open the Quick Access Menu.
+   - **Keyboard:** Ctrl+2.
+   - **Steam Deck:** the button with three dots.
+   - **Other controllers:** hold the Guide button and press A.
+2. Go to the Decky tab. It is the last tab in the Quick Access Menu.
+3. Choose Decky's Settings button. It is the second of the two buttons at the top of the Decky tab, after the Store button. A screen reader announces both buttons without a name, because Decky has not labeled them.
+4. On the General page, turn on **Developer mode**.
+5. Open the **Developer** page. Under Third-Party Plugins, find **Install Plugin from URL**. It has an **Install** button, and a text field named **URL** follows it.
+6. Type this address in the URL field:
+
+   ```
+   https://github.com/RealAmethyst/AccessibilityModManager/releases/latest/download/accessibility-mod-manager-steam.zip
+   ```
+
+7. Go back to the **Install** button and choose it.
+8. Decky warns that it has not reviewed this plugin. Its **Continue** button becomes available after a few seconds. Choose it to install the plugin.
+
+You can also download `accessibility-mod-manager-steam.zip` from the Releases page and use **Install Plugin from ZIP File** on the same Developer page.
+
+### Step 3: Use it
+
+1. Open the Quick Access Menu and go to the Decky tab.
+2. Choose **Accessibility Mod Manager**, then **Open mod manager**.
+3. The page has four tabs: Installed, Available, Sources and Settings. Switch tabs with L1 and R1, or Ctrl+4 and Ctrl+5 on a keyboard.
+
+Close a game before you install, update or uninstall its mods.
+
+When Steam starts, a notification tells you if any of your mods have updates.
+
+### What still needs the manager's window
+
+- choosing a game folder the manager did not find on its own
+- Patreon releases that come as a ZIP file you choose yourself
+- XIVLauncher setups for Final Fantasy XIV
+- updating the manager itself
+
+### Keep the plugin up to date
+
+Decky Loader does not update plugins installed from an address. When a new version of the manager comes out:
+
+1. Update the manager. Its window offers updates when it starts, and under **Settings, Check for manager updates**.
+2. Install the plugin again from the same address, as in step 2.
+
+Keep the two at the same release. An older plugin may not understand a newer manager, and the panel then says so.
+
+### If something doesn't work
+
+- **"The Accessibility Mod Manager is not installed":** install the Linux manager, then open the plugin again.
+- **Patreon mods are missing:** the manager reads your Patreon sign-in from your desktop's password store, so the keyring must be unlocked. Check the Patreon line on the Settings tab.
+- **Anything else:** the plugin's manager log is in `~/.local/share/AccessibilityModManager/logs`, in the files that start with `linux-headless`.
+
 ## How it works
 
 The Linux manager has a self-contained download with a per-user application-menu launcher. It supports the signed catalog, user-added sources, Patreon through Secret Service, native Linux packages, and reversible Steam Proton setup. Verified Windows file-copy packages can be adapted when their loader and speech dependencies have a supported Proton path. Windows elevation and lifecycle installers do not become Linux host privileges. See [Linux port](LINUX_PORT.md) and [Steam Proton loader backend](PROTON_LOADER_BACKEND.md) for compatibility limits.
@@ -97,7 +188,7 @@ installer/linux/build-linux.sh
 installer/linux/install-user.sh
 ```
 
-Linux packages are self-contained and install for the current user. Building them needs the .NET 10 SDK, a C compiler, Python 3, Git, `curl`, `tar`, and `sha256sum`. See [release packaging](installer/README.md) for the `dist/` artifacts and platform-specific update naming. For CLI-only builds, run `python3 installer/build-author-cli.py --runtime linux-x64` or `--runtime win-x64`. This produces self-contained ZIPs with the entire documentation folder and checksums, without publishing them. Git and GitHub CLI are prerequisites for repository operations.
+Linux packages are self-contained and install for the current user. Building them needs the .NET 10 SDK, a C compiler, Python 3, Git, `curl`, `tar`, `sha256sum` and, for the Steam plugin, Node.js with `npx`. `build-linux.sh` also builds the Steam plugin (`steam-plugin/`, see its README) into `dist/accessibility-mod-manager-steam.zip`; upload that file to every release under the same name, so the setup guide's address keeps working. See [release packaging](installer/README.md) for the `dist/` artifacts and platform-specific update naming. For CLI-only builds, run `python3 installer/build-author-cli.py --runtime linux-x64` or `--runtime win-x64`. This produces self-contained ZIPs with the entire documentation folder and checksums, without publishing them. Git and GitHub CLI are prerequisites for repository operations.
 
 Run the portable suites on Linux:
 

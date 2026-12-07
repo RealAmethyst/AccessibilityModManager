@@ -49,6 +49,11 @@ with tag `vVERSION`:
 - `AccessibilityModManager-VERSION-linux-x64.tar.gz`
 - `AccessibilityModManager-VERSION-linux-x64.tar.gz.sha256`
 
+Linux releases also attach `accessibility-mod-manager-steam.zip`, the Steam plugin
+that `build-linux.sh` copies into `dist/`. It keeps this exact name in every release,
+because the Steam setup guide in the main README installs it from
+`releases/latest/download/accessibility-mod-manager-steam.zip`.
+
 The manager checks the latest stable release in
 `RealAmethyst/AccessibilityModManager`. Each platform requires its exact product,
 version and runtime filename plus exactly one matching checksum. It never falls
