@@ -1,0 +1,11 @@
+{
+  "name": "Accessibility Mod Manager",
+  "author": "Accessibility Mod Manager Contributors",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["accessibility"],
+    "description": "Lists installed accessibility mods and updates them through the Accessibility Mod Manager.",
+    "image": ""
+  }
+}
