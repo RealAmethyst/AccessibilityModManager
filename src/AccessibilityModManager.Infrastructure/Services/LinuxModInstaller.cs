@@ -52,7 +52,9 @@ public sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
             {
                 if (!patreon.IsCampaignOwner(gate.CampaignId) &&
                     (!await patreon.RefreshEntitlementsAsync(ct) || !patreon.IsEntitled(gate)))
-                    throw new InvalidOperationException("Your Patreon access to this release could not be confirmed.");
+                    throw new InvalidOperationException(patreon.NeedsSignInAgainFor(gate)
+                        ? PatreonService.SignInAgainMessage
+                        : "Your Patreon access to this release could not be confirmed.");
                 if (!string.IsNullOrWhiteSpace(gate.ServerUrl))
                     await patreon.DownloadFromServerAsync(gate.ServerUrl, packagePath, progress, ct);
                 else if (localPackagePath is not null)

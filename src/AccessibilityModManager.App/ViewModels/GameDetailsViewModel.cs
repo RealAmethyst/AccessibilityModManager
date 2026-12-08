@@ -353,7 +353,10 @@ public partial class GameDetailsViewModel : ObservableObject
                         pluginId == _ownerPlugin?.Id ? _ownerPlugin : null,
                         pluginId),
                     Releases = filtered,
-                    SelectedRelease = filtered.First(),
+                    // Start on a release the user can install now, not one awaiting a new
+                    // Patreon sign-in, when the channel has one.
+                    SelectedRelease = filtered.FirstOrDefault(r =>
+                        r.Patreon is not { } gate || !_patreon.NeedsSignInAgainFor(gate)) ?? filtered.First(),
                     InstalledVersion = pluginReceipt?.InstalledVersion,
                     ExplicitModName = gameDef?.ModName,
                     Description = gameDef?.Description
@@ -897,9 +900,10 @@ public partial class GameDetailsViewModel : ObservableObject
                 await _patreon.RefreshEntitlementsAsync(ct);
                 if (!_patreon.IsEntitled(release.Patreon))
                 {
-                    StatusMessage =
-                        "You're no longer entitled to this Patreon-gated release. " +
-                        "Sign in again or check your Patreon membership.";
+                    StatusMessage = _patreon.NeedsSignInAgainFor(release.Patreon)
+                        ? PatreonService.SignInAgainMessage
+                        : "You're no longer entitled to this Patreon-gated release. " +
+                          "Sign in again or check your Patreon membership.";
                     return;
                 }
 
@@ -1353,7 +1357,9 @@ public partial class GameDetailsViewModel : ObservableObject
     {
         if (release.Patreon == null) return true;
         if (_patreon.IsCampaignOwner(release.Patreon.CampaignId)) return true;
-        return _patreon.IsEntitled(release.Patreon);
+        // A session that cannot check this gate yet sees the release, and installing it asks
+        // the user to sign in again.
+        return _patreon.IsEntitled(release.Patreon) || _patreon.NeedsSignInAgainFor(release.Patreon);
     }
 }
 

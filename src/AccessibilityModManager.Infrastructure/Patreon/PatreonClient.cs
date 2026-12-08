@@ -236,7 +236,8 @@ public sealed class PatreonClient
             UserId = account.UserId,
             FullName = account.FullName,
             Email = account.Email,
-            LastEntitlementCheck = DateTime.UtcNow
+            LastEntitlementCheck = DateTime.UtcNow,
+            AuthorizedScopes = account.AuthorizedScopes
         };
         return (updated, memberships);
     }
@@ -291,11 +292,13 @@ public sealed class PatreonClient
         resp.EnsureSuccessStatusCode();
         var json = await resp.Content.ReadAsStringAsync(ct);
         // Use a placeholder PatreonAccount for the parser; the real fields get filled
-        // in afterwards via the identity round-trip.
+        // in afterwards via the identity round-trip. The scopes are the ones this sign-in
+        // requested: the user approves the whole set or none of it, so a token exists only
+        // when all of them were granted.
         var seed = new PatreonAccount
         {
             AccessToken = "", RefreshToken = "", ExpiresAt = DateTime.UtcNow,
-            UserId = ""
+            UserId = "", AuthorizedScopes = _options.Scopes.ToList()
         };
         return ParseTokenResponse(seed, json);
     }
@@ -314,7 +317,8 @@ public sealed class PatreonClient
             UserId = data.GetProperty("id").GetString() ?? "",
             FullName = data.TryGetProperty("attributes", out var attrs) && attrs.TryGetProperty("full_name", out var fn) ? fn.GetString() : null,
             Email = data.TryGetProperty("attributes", out var attrs2) && attrs2.TryGetProperty("email", out var em) ? em.GetString() : null,
-            LastEntitlementCheck = null
+            LastEntitlementCheck = null,
+            AuthorizedScopes = account.AuthorizedScopes
         };
     }
 
@@ -382,7 +386,8 @@ public sealed class PatreonClient
             UserId = old.UserId,
             FullName = old.FullName,
             Email = old.Email,
-            LastEntitlementCheck = old.LastEntitlementCheck
+            LastEntitlementCheck = old.LastEntitlementCheck,
+            AuthorizedScopes = old.AuthorizedScopes
         };
     }
 

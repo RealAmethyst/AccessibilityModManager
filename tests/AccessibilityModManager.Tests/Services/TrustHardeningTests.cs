@@ -232,7 +232,7 @@ public class TrustHardeningTests : IDisposable
                 "version": "1.0-beta2",
                 "channel": "stable",
                 "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
-                "patreon": { "campaignId": "c1", "tierIds": ["t1"], "serverUrl": "https://downloads.example.invalid/x.zip", "postId": "" }
+                "patreon": { "campaignId": "c1", "tierIds": ["t1"], "serverUrl": "https://downloads.accessibilitymods.com/x.zip", "postId": "" }
               },
               {
                 "pluginId": "plug-a",

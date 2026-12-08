@@ -77,7 +77,7 @@ public sealed class ClaimSetBuilderTests : IDisposable
     {
         CampaignId = "c1",
         TierIds = [.. tiers],
-        ServerUrl = "https://example.com/gated/pkg.zip"
+        ServerUrl = "https://downloads.accessibilitymods.com/gated/pkg.zip"
     };
 
     private SignedClaim Find(IReadOnlyList<SignedClaim> claims, ClaimKind kind, string? version = null) =>

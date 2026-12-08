@@ -142,7 +142,7 @@ public sealed class ClaimAcceptanceTests : IDisposable
     {
         var audience = new ClaimAudience { Public = false, CampaignId = "c1", TierIds = ["t3"] };
         var body = """
-        {"gameId":"game1","pluginId":"amethyst","version":"1.0.0","channel":"stable","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","patreon":{"campaignId":"c1","tierIds":["t1"],"serverUrl":"https://example.com/g.zip"}}
+        {"gameId":"game1","pluginId":"amethyst","version":"1.0.0","channel":"stable","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","patreon":{"campaignId":"c1","tierIds":["t1"],"serverUrl":"https://downloads.accessibilitymods.com/g.zip"}}
         """;
 
         var ex = Assert.Throws<ClaimFormatException>(() => Accept(Header(), Game(), Release(body, audience)));
@@ -154,7 +154,7 @@ public sealed class ClaimAcceptanceTests : IDisposable
     public void A_public_release_carrying_a_gate_is_refused()
     {
         var body = """
-        {"gameId":"game1","pluginId":"amethyst","version":"1.0.0","channel":"stable","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","patreon":{"campaignId":"c1","tierIds":["t1"],"serverUrl":"https://example.com/g.zip"}}
+        {"gameId":"game1","pluginId":"amethyst","version":"1.0.0","channel":"stable","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","patreon":{"campaignId":"c1","tierIds":["t1"],"serverUrl":"https://downloads.accessibilitymods.com/g.zip"}}
         """;
 
         Assert.Throws<ClaimFormatException>(() => Accept(Header(), Game(), Release(body)));
@@ -212,7 +212,7 @@ public sealed class ClaimAcceptanceTests : IDisposable
         // broken hash must fail here, not silently ship to the tier that can see it.
         var audience = new ClaimAudience { Public = false, CampaignId = "c1", TierIds = ["t3"] };
         var body = """
-        {"gameId":"game1","pluginId":"amethyst","version":"1.1.0","channel":"stable","sha256":"nope","patreon":{"campaignId":"c1","tierIds":["t3"],"serverUrl":"https://example.com/g.zip"}}
+        {"gameId":"game1","pluginId":"amethyst","version":"1.1.0","channel":"stable","sha256":"nope","patreon":{"campaignId":"c1","tierIds":["t3"],"serverUrl":"https://downloads.accessibilitymods.com/g.zip"}}
         """;
 
         Assert.Throws<ClaimFormatException>(() =>

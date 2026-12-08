@@ -6,6 +6,12 @@ The CLI keeps Patreon campaign and tier metadata. For third-party authors, the w
 
 No custom download server is configured through the CLI. Do not put a paid ZIP on a public GitHub release.
 
+The manager sends a player's Patreon sign-in only to `accessibilitymods.com` and `downloads.accessibilitymods.com`. A gated release whose `serverUrl`, or whose separate Linux package URL, names any other server is dropped from the catalog and reported as unobtainable.
+
+## Players' Patreon sign-in
+
+The manager asks Patreon for the `identity.memberships` permission, which lets it see a player's membership in any creator's campaign. A player who signed in with an older manager has not granted it. Their gated releases from other creators are still listed, and installing one asks them to sign out of Patreon and sign in again.
+
 ## API limitation
 
 Patreon's documented v2 post API does not expose downloadable post attachments. Patreon retired public API v1 on October 7, 2026, with temporary extensions for approved creators. The CLI does not rely on the old v1 attachment lookup. See [Patreon's API documentation](https://docs.patreon.com/#post-v2).

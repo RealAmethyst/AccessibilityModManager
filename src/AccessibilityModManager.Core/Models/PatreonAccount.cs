@@ -22,6 +22,13 @@ public sealed class PatreonAccount
 
     /// <summary>UTC instant the entitlement set was last fetched. Drives the Settings status line.</summary>
     public DateTime? LastEntitlementCheck { get; init; }
+
+    /// <summary>
+    /// The OAuth scopes this session was authorized with: the set requested at sign-in, which
+    /// the user approves as a whole. Null for sessions saved before the manager recorded it.
+    /// Refreshing a token keeps the session's scopes, so only a new sign-in can add one.
+    /// </summary>
+    public List<string>? AuthorizedScopes { get; init; }
 }
 
 /// <summary>

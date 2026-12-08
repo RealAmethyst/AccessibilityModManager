@@ -54,6 +54,12 @@ public sealed record LinuxModEntry(
     public override string ToString() =>
         $"{ModName} by {Author.Author} for {Game.DisplayName}, {Status}";
 
+    /// <summary>
+    /// Patreon releases listed only so the user learns to sign in again: the session cannot yet
+    /// check them (<see cref="PatreonService.NeedsSignInAgainFor"/>).
+    /// </summary>
+    public IReadOnlySet<ModRelease> ReleasesNeedingPatreonSignIn { get; init; } = new HashSet<ModRelease>();
+
     /// <summary>True when the release replaces the installed mod in the same kind of setup.</summary>
     public bool CanUpdateTo(ModRelease release) =>
         MatchesInstalledTarget(release) &&
@@ -71,9 +77,12 @@ public sealed record LinuxModEntry(
     /// <summary>
     /// The newest release in the <see cref="EffectiveChannel"/> that is newer than the installed version
     /// and fits the installed setup, preferring a Proton package over a Windows one of the same version.
+    /// A release awaiting a new Patreon sign-in is not an update: the user may not be entitled to it,
+    /// and counting it would hide an installable update and announce one that may never arrive.
     /// </summary>
     public ModRelease? NewestUpdate(string channel) => InstalledVersion is null ? null :
         Releases.Where(release => release.Channel == EffectiveChannel(channel) && MatchesInstalledTarget(release) &&
+                                  !ReleasesNeedingPatreonSignIn.Contains(release) &&
                                   VersionComparer.Instance.Compare(release.Version, InstalledVersion) > 0)
             .OrderByDescending(release => release.Version, VersionComparer.Instance)
             .ThenBy(release => ReleaseTarget.ForRuntime(release.TargetPlatform) == ReleaseTarget.Proton ? 0 : 1)
@@ -81,11 +90,14 @@ public sealed record LinuxModEntry(
 
     /// <summary>
     /// The newest release in the <see cref="EffectiveChannel"/>, preferring a Proton package over a Windows
-    /// one of the same version, as the manager's version list does.
+    /// one of the same version, as the manager's version list does. A release awaiting a new Patreon
+    /// sign-in is chosen only when the channel has nothing else, so its reason is shown instead of
+    /// an empty choice.
     /// </summary>
     public ModRelease? NewestRelease(string channel) =>
         Releases.Where(release => release.Channel == EffectiveChannel(channel))
-            .OrderByDescending(release => release.Version, VersionComparer.Instance)
+            .OrderBy(release => ReleasesNeedingPatreonSignIn.Contains(release) ? 1 : 0)
+            .ThenByDescending(release => release.Version, VersionComparer.Instance)
             .ThenBy(release => ReleaseTarget.ForRuntime(release.TargetPlatform) == ReleaseTarget.Proton ? 0 : 1)
             .FirstOrDefault();
 
@@ -146,6 +158,7 @@ public sealed record LinuxModEntry(
     /// <summary>Why the release cannot be installed or updated here, or null when it can.</summary>
     public string? InstallUnavailableReason(ModRelease release)
     {
+        if (ReleasesNeedingPatreonSignIn.Contains(release)) return PatreonService.SignInAgainMessage;
         if (Install is null) return "Choose the game's installation folder first.";
         var target = ReleaseTarget.ForRuntime(release.TargetPlatform);
         if (target == ReleaseTarget.XivLauncher)
@@ -232,7 +245,8 @@ public sealed class LinuxCatalogService(HttpClient httpClient, ILogger logger,
                     var releases = allReleases.Select(release => ReleasePackages.ForPlatform(release, linux: true)).Where(release =>
                             (release.PackageUrl is not null ||
                              release.Patreon is { } gate && patreon is not null &&
-                             (patreon.IsCampaignOwner(gate.CampaignId) || patreon.IsEntitled(gate))) &&
+                             (patreon.IsCampaignOwner(gate.CampaignId) || patreon.IsEntitled(gate) ||
+                              patreon.NeedsSignInAgainFor(gate))) &&
                             ReleaseTarget.Normalize(release.TargetPlatform) is
                                 ReleaseTarget.Windows or ReleaseTarget.Proton or ReleaseTarget.Linux or ReleaseTarget.WindowsLinux or ReleaseTarget.XivLauncher)
                         .OrderByDescending(release => release.Version, VersionComparer.Instance)
@@ -262,7 +276,12 @@ public sealed class LinuxCatalogService(HttpClient httpClient, ILogger logger,
                     if (receipt is null && ownSetup is null && otherSetup?.PluginId == source.PluginId)
                         receipt = await receipts.LoadAsync(otherSetup.GameId, source.PluginId);
                     mods.Add(new LinuxModEntry(author, game, releases, install,
-                        receipt?.InstalledVersion, receipt?.TargetPlatform, ownSetup, otherSetup));
+                        receipt?.InstalledVersion, receipt?.TargetPlatform, ownSetup, otherSetup)
+                    {
+                        ReleasesNeedingPatreonSignIn = releases
+                            .Where(release => release.Patreon is { } gate && patreon?.NeedsSignInAgainFor(gate) == true)
+                            .ToHashSet()
+                    });
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

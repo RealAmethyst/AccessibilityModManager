@@ -745,7 +745,7 @@ public sealed class CatalogWorkflowTests
                 TierIds = ["bronze", "silver"],
                 PostId = "123456",
                 AttachmentFileName = "ff7-accessibility.zip",
-                ServerUrl = "https://patreon-downloads.example.com/ff7"
+                ServerUrl = "https://downloads.accessibilitymods.com/releases/ff7/1.0.0/ff7-accessibility.zip"
             };
 
         internal static DependencyPreset CompleteDependencyPreset() =>

@@ -573,7 +573,9 @@ public partial class GamesListViewModel : ObservableObject
     {
         if (release.Patreon == null) return true;
         if (_patreon.IsCampaignOwner(release.Patreon.CampaignId)) return true;
-        return _patreon.IsEntitled(release.Patreon);
+        // A session that cannot check this gate yet sees the release, and installing it asks
+        // the user to sign in again.
+        return _patreon.IsEntitled(release.Patreon) || _patreon.NeedsSignInAgainFor(release.Patreon);
     }
 
     /// <summary>

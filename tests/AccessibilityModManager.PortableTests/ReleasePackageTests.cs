@@ -18,8 +18,8 @@ public sealed class ReleasePackageTests
             GameId = "game", PluginId = "author", Version = "1.0", Channel = "stable", TargetPlatform = "windows",
             Notes = "Both platforms", Sha256 = new string('a', 64),
             PackageUrl = gated ? null : new Uri("https://example.org/windows.zip"),
-            Patreon = gated ? new PatreonGate { CampaignId = "123", TierIds = ["456"], ServerUrl = "https://example.org/windows.zip" } : null,
-            LinuxPackage = new ReleasePackage { TargetPlatform = "xivlauncher", Sha256 = new string('b', 64), PackageUrl = new Uri("https://example.org/linux.zip") }
+            Patreon = gated ? new PatreonGate { CampaignId = "123", TierIds = ["456"], ServerUrl = "https://downloads.accessibilitymods.com/windows.zip" } : null,
+            LinuxPackage = new ReleasePackage { TargetPlatform = "xivlauncher", Sha256 = new string('b', 64), PackageUrl = new Uri(gated ? "https://downloads.accessibilitymods.com/linux.zip" : "https://example.org/linux.zip") }
         };
         var index = new PluginRepoIndex
         {
@@ -38,7 +38,7 @@ public sealed class ReleasePackageTests
         Assert.Equal(windows.Notes, linux.Notes);
         Assert.Equal("xivlauncher", linux.TargetPlatform);
         Assert.Equal(gated ? null : original.LinuxPackage.PackageUrl, linux.PackageUrl);
-        Assert.Equal(gated ? "https://example.org/linux.zip" : null, linux.Patreon?.ServerUrl);
+        Assert.Equal(gated ? "https://downloads.accessibilitymods.com/linux.zip" : null, linux.Patreon?.ServerUrl);
         if (gated) Assert.Equal(windows.Patreon!.TierIds, linux.Patreon!.TierIds);
         Assert.Equal(2, ReleasePackages.All(release).Count());
     }

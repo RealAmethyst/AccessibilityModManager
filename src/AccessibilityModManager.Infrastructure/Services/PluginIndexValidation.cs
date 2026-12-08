@@ -160,6 +160,23 @@ public static class PluginIndexValidation
                     if (hasServer)
                         CollectHttpsError(trustErrors, release.Patreon.ServerUrl!,
                             $"plugin '{pluginId}' game '{gameId}' Patreon server URL");
+
+                    // A gated download sends the patron's Patreon token, so its server must be the
+                    // download service. A gated Linux package's URL becomes its server URL
+                    // (ReleasePackages.ForPlatform), so it is held to the same rule. Only this
+                    // release is lost: the rest of the index is still trustworthy.
+                    var foreignServer = new[] { release.Patreon.ServerUrl, release.LinuxPackage?.PackageUrl?.AbsoluteUri }
+                        .FirstOrDefault(url => !string.IsNullOrWhiteSpace(url) &&
+                                               Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+                                               uri.Scheme == Uri.UriSchemeHttps &&
+                                               !PatreonDownloadServer.IsTrusted(uri));
+                    if (foreignServer is not null)
+                    {
+                        unobtainable.Add(
+                            $"Release {pluginId}/{gameId}/{release.Version}: " + PatreonDownloadServer.Describe(foreignServer));
+                        dropped.Add(release);
+                        continue;
+                    }
                     var hasPost = !string.IsNullOrWhiteSpace(release.Patreon.PostId) &&
                                   release.Patreon.PostId!.All(char.IsAsciiDigit);
                     if (!hasServer && !hasPost)

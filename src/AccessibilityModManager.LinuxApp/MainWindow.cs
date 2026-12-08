@@ -840,7 +840,9 @@ internal sealed class MainWindow : Window
                 .ThenBy(release => ReleaseTarget.ForRuntime(release.TargetPlatform) == ReleaseTarget.Proton ? 0 : 1)
                 .ToArray();
             versionChoice.ItemsSource = releases.Select(release => new ReleaseChoice(release)).ToArray();
-            versionChoice.SelectedIndex = releases.Length > 0 ? 0 : -1;
+            // Start on a release the user can install now, not one awaiting a new Patreon sign-in.
+            var first = Array.FindIndex(releases, release => !mod.ReleasesNeedingPatreonSignIn.Contains(release));
+            versionChoice.SelectedIndex = releases.Length == 0 ? -1 : Math.Max(first, 0);
         }
         void UpdateActions()
         {

@@ -27,10 +27,27 @@ public static class PatreonAppRegistry
     /// campaign — that triggers the local-file install path instead of trying to download
     /// (Patreon returns no URL to creators viewing their own paid posts).
     /// </summary>
+    /// <para>
+    /// <c>identity.memberships</c> makes Patreon report the user's memberships in every campaign.
+    /// Without it, Patreon reports only the membership in the campaign that owns this client, and
+    /// no other creator's gate could ever be confirmed.
+    /// </para>
     public static readonly PatreonOAuthOptions Manager = new(
         ClientId: "z1RFuf723vUD-8o3crPxNOmxQqNBV0Hvp80neWGHHQPqlBEjC_T1evXyeEeCZc2x",
         LoopbackPort: 53682,
-        Scopes: new[] { "identity", "identity[email]", "campaigns" });
+        Scopes: new[] { "identity", "identity[email]", "campaigns", MembershipsScope });
+
+    /// <summary>The scope that lets Patreon report memberships in other creators' campaigns.</summary>
+    public const string MembershipsScope = "identity.memberships";
+
+    /// <summary>
+    /// The campaign that owns the manager's client. A session authorized without
+    /// <see cref="MembershipsScope"/> still sees its membership in this campaign, so its gates are
+    /// decided as before; only other campaigns need the session to sign in again. Every
+    /// first-party gate in the published catalog names this campaign, and those gates have worked
+    /// for patrons with the older scope set.
+    /// </summary>
+    public const string ManagerClientCampaignId = "15651313";
 
     /// <summary>
     /// AuthorTool (creator-side) sign-in. Identity + campaigns so the tool can fetch the

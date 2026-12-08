@@ -221,6 +221,24 @@ public sealed class PatreonService
         return membership.CurrentlyEntitledTierIds.Any(t => gate.TierIds.Contains(t));
     }
 
+    /// <summary>Shown where a gate needs a new sign-in before the manager can check it.</summary>
+    public const string SignInAgainMessage =
+        "Sign out of Patreon and sign in again so the manager can check your access to releases from other creators.";
+
+    /// <summary>
+    /// True when the signed-in session cannot see whether the user is entitled to
+    /// <paramref name="gate"/>: it was authorized without the memberships scope, which shows only
+    /// the membership in the campaign that owns the manager's client, and the gate names another
+    /// campaign. Signing in again grants the scope. Such a release is offered with that request
+    /// rather than hidden, because hiding it would leave the user no reason to sign in again.
+    /// </summary>
+    public bool NeedsSignInAgainFor(PatreonGate gate) =>
+        _currentAccount is { } account &&
+        account.AuthorizedScopes?.Contains(PatreonAppRegistry.MembershipsScope) != true &&
+        !string.Equals(gate.CampaignId, PatreonAppRegistry.ManagerClientCampaignId, StringComparison.Ordinal) &&
+        !IsCampaignOwner(gate.CampaignId) &&
+        !IsEntitled(gate);
+
     /// <summary>
     /// Download a gated release from the author's own download server, passing the user's
     /// Patreon access token in <c>Authorization: Bearer ...</c>. The server validates the
@@ -240,9 +258,11 @@ public sealed class PatreonService
             throw new InvalidOperationException(
                 "Not signed in to Patreon — can't download gated release from author's server.");
 
-        // Never send the patron's Patreon bearer token to a non-https endpoint. The server URL
-        // comes from the (unsigned) plugin index, so an http:// value would leak the token.
-        UrlValidator.RequireHttps(serverUrl, "Patreon author download server");
+        // The server URL comes from a plugin index, which its author or a user-added source
+        // controls. The token goes only to the download service's own hosts, checked before
+        // anything is sent. Redirects from there do not carry it: .NET's redirect handler clears
+        // the Authorization header on every hop.
+        PatreonDownloadServer.RequireTrusted(serverUrl);
 
         // A download can be in flight across a sign-out too, and its token refresh must not
         // resurrect the session any more than startup's can.

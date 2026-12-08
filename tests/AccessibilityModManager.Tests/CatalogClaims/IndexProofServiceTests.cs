@@ -1043,7 +1043,7 @@ public sealed class IndexProofServiceTests : IDisposable
         var before = Publish(IndexBytes(releases: Release("1.0.0")), null);
         var after = Publish(
             IndexBytes("amethyst", Release("1.0.0"),
-                Release("1.1.0", new PatreonGate { CampaignId = "c1", TierIds = ["t3"], ServerUrl = "https://example.com/g.zip" })),
+                Release("1.1.0", new PatreonGate { CampaignId = "c1", TierIds = ["t3"], ServerUrl = "https://downloads.accessibilitymods.com/g.zip" })),
             before);
 
         var publicBefore = ClaimVerifier.ResolveVisible(ClaimsIn(before), null, null);
