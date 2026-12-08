@@ -28,7 +28,7 @@ internal sealed class MainWindow : Window
     private readonly TabControl tabs = new SectionTabs();
     private readonly ListBox modsList = new();
     private readonly ListBox authorsList = new();
-    private readonly StackPanel filters = new() { Spacing = 6 };
+    private readonly Button filtersButton = new();
     private readonly TextBlock modsStatus = new() { Focusable = true };
     private readonly TextBlock authorsStatus = new() { Focusable = true };
     private readonly TextBlock settingsStatus = new() { Focusable = true };
@@ -117,36 +117,18 @@ internal sealed class MainWindow : Window
         refreshMods.HorizontalAlignment = HorizontalAlignment.Left;
         refreshMods.Click += async (_, _) => await RefreshModsAsync(focusList: true);
         heading.Children.Add(refreshMods);
+        filtersButton.HorizontalAlignment = HorizontalAlignment.Left;
+        filtersButton.Click += async (_, _) => await ShowFiltersAsync();
+        UpdateFiltersButton();
+        heading.Children.Add(filtersButton);
         root.Children.Add(heading);
 
-        var body = new Grid { Margin = new Thickness(0, 12, 0, 0) };
-        body.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(240)));
-        body.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        Grid.SetRow(body, 1);
-        root.Children.Add(body);
-
-        var filterScroll = new ScrollViewer { Content = filters, Margin = new Thickness(0, 0, 12, 0) };
-        var filterHeading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        filterHeading.Children.Add(new TextBlock { Text = "Filters", FontSize = 16 });
-        var clear = new Button { Content = "Clear" };
-        AutomationProperties.SetName(clear, "Clear all filters");
-        clear.Click += async (_, _) =>
-        {
-            selectedTags.Clear(); selectedLanguages.Clear(); selectedAuthors.Clear();
-            await SaveFiltersAsync();
-            RebuildFilters();
-            FilterMods();
-        };
-        filterHeading.Children.Add(clear);
-        filters.Children.Add(filterHeading);
-        body.Children.Add(filterScroll);
-
-        var listArea = new Grid { Margin = new Thickness(12, 0, 0, 0) };
+        var listArea = new Grid { Margin = new Thickness(0, 12, 0, 0) };
         listArea.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         listArea.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         listArea.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        Grid.SetColumn(listArea, 1);
-        body.Children.Add(listArea);
+        Grid.SetRow(listArea, 1);
+        root.Children.Add(listArea);
         AutomationProperties.SetName(modsList, "Mods");
         modsList.ContainerPrepared += (_, e) =>
         {
@@ -332,6 +314,7 @@ internal sealed class MainWindow : Window
             selectedTags = config.SelectedTagFilters.ToHashSet(StringComparer.OrdinalIgnoreCase);
             selectedLanguages = config.SelectedLanguageFilters.ToHashSet(StringComparer.OrdinalIgnoreCase);
             selectedAuthors = config.SelectedAuthorFilters.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            UpdateFiltersButton();
         }
         catch (Exception ex) { ReportError(ex); }
     }
@@ -420,15 +403,18 @@ internal sealed class MainWindow : Window
             catalog = await new LinuxCatalogService(httpClient, logger, patreon).LoadAsync();
             authorsList.ItemsSource = catalog.Authors.Select(author => new AuthorRow(author)).ToArray();
             if (authorsList.ItemCount > 0 && authorsList.SelectedIndex < 0) authorsList.SelectedIndex = 0;
-            RebuildFilters();
+            await PrepareFiltersAsync();
             FilterMods();
             var message = $"Found {catalog.Mods.Count} mods.";
             if (catalog.FromCache) message += " Showing the last verified offline catalog.";
             if (catalog.Unavailable.Count > 0)
                 message += " Could not check: " + string.Join(", ", catalog.Unavailable) + ".";
             ShowMessage(message);
-            var additions = await new NewGameNotifications(new ConfigService(logger)).ObserveAsync(catalog.Observations);
-            if (additions.Count > 0) await ShowTextDialogAsync("New games", string.Join(Environment.NewLine, additions));
+            var config = new ConfigService(logger);
+            var developers = await new NewDeveloperNotifications(config).ObserveAsync(catalog.Registry);
+            var additions = await new NewGameNotifications(config).ObserveAsync(catalog.Observations);
+            if (NewDeveloperNotifications.Describe(developers, additions) is { } news)
+                await ShowTextDialogAsync(news.Title, news.Message);
             if (focusList && tabs.SelectedIndex == 0)
             {
                 if (startupFocusPending) QueueStartupFocus();
@@ -443,45 +429,82 @@ internal sealed class MainWindow : Window
         }
     }
 
-    private void RebuildFilters()
+    /// <summary>
+    /// Fits the saved filters to the loaded catalog. Author filters were once saved by display
+    /// name; one that names a loaded developer is turned into that developer's plugin id, which is
+    /// what filtering and the Windows manager use. Saved tags and languages that are no longer
+    /// offered are dropped, as on Windows. An author id with no loaded mods is kept, so a catalog
+    /// that failed to load does not lose the selection; it filters nothing until it loads again.
+    /// </summary>
+    private async Task PrepareFiltersAsync()
     {
-        while (filters.Children.Count > 1) filters.Children.RemoveAt(filters.Children.Count - 1);
         if (catalog is null) return;
-        AddFilterGroup("Tags", catalog.Mods.SelectMany(mod => mod.Game.Tags), selectedTags);
-        AddFilterGroup("Languages", catalog.Mods.SelectMany(mod => mod.Game.Languages), selectedLanguages);
-        AddFilterGroup("Authors", catalog.Mods.Select(mod => mod.Author.Author), selectedAuthors);
+        var tags = TagOptions();
+        var languages = LanguageOptions();
+        var authors = AuthorOptions();
+        var changed = selectedTags.RemoveWhere(id => !tags.Any(option => Same(option.Id, id))) > 0;
+        changed |= selectedLanguages.RemoveWhere(id => !languages.Any(option => Same(option.Id, id))) > 0;
+        foreach (var saved in selectedAuthors.Where(id => !authors.Any(option => Same(option.Id, id))).ToArray())
+            if (authors.FirstOrDefault(option => Same(option.Label, saved)) is { } named)
+            {
+                selectedAuthors.Remove(saved);
+                selectedAuthors.Add(named.Id);
+                changed = true;
+            }
+        if (changed) await SaveFiltersAsync();
+        UpdateFiltersButton();
+
+        static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     }
 
-    private void AddFilterGroup(string title, IEnumerable<string> values, HashSet<string> selected)
+    private IReadOnlyList<FilterOption> TagOptions() =>
+        FilterOptions.Tags(catalog?.Mods.SelectMany(mod => mod.Game.Tags) ?? []);
+
+    private IReadOnlyList<FilterOption> LanguageOptions() =>
+        FilterOptions.Languages(catalog?.Mods.SelectMany(mod => mod.Game.Languages) ?? []);
+
+    private IReadOnlyList<FilterOption> AuthorOptions() =>
+        FilterOptions.Authors(catalog?.Mods.Select(mod => new FilterOption(mod.Author.Id, mod.Author.Author)) ?? []);
+
+    private async Task ShowFiltersAsync()
     {
-        var group = new StackPanel { Spacing = 3, Margin = new Thickness(0, 8, 0, 0) };
-        foreach (var value in values.Where(value => !string.IsNullOrWhiteSpace(value))
-                     .Distinct(StringComparer.OrdinalIgnoreCase)
-                     .OrderBy(value => value, StringComparer.CurrentCultureIgnoreCase))
+        var dialog = new FiltersDialog(
+        [
+            new FilterGroup("Tags", TagOptions(), selectedTags),
+            new FilterGroup("Languages", LanguageOptions(), selectedLanguages),
+            new FilterGroup("Authors", AuthorOptions(), selectedAuthors)
+        ], () =>
         {
-            var check = new CheckBox { Content = value, IsChecked = selected.Contains(value) };
-            AutomationProperties.SetName(check, value);
-            check.IsCheckedChanged += async (_, _) =>
-            {
-                if (check.IsChecked == true) selected.Add(value); else selected.Remove(value);
-                FilterMods();
-                await SaveFiltersAsync();
-            };
-            group.Children.Add(check);
-        }
-        var expander = new FilterExpander(title, group);
-        filters.Children.Add(expander);
+            FilterMods();
+            UpdateFiltersButton();
+            _ = SaveFiltersAsync();
+        });
+        await dialog.ShowDialog(this);
+        filtersButton.Focus();
+    }
+
+    /// <summary>The Filters button names how many filters are in effect, so a short list is never a surprise.</summary>
+    private void UpdateFiltersButton()
+    {
+        var active = selectedTags.Count + selectedLanguages.Count + selectedAuthors.Count;
+        filtersButton.Content = active == 0 ? "Filters" : $"Filters, {active} active";
+        AutomationProperties.SetName(filtersButton, (string)filtersButton.Content);
     }
 
     private async Task SaveFiltersAsync()
     {
+        // Copied here, on the UI thread, because the settings write may run elsewhere while the
+        // dialog keeps changing the selections.
+        var tags = selectedTags.Order().ToList();
+        var languages = selectedLanguages.Order().ToList();
+        var authors = selectedAuthors.Order().ToList();
         try
         {
             await new ConfigService(logger).UpdateAsync(config =>
             {
-                config.SelectedTagFilters = selectedTags.Order().ToList();
-                config.SelectedLanguageFilters = selectedLanguages.Order().ToList();
-                config.SelectedAuthorFilters = selectedAuthors.Order().ToList();
+                config.SelectedTagFilters = tags;
+                config.SelectedLanguageFilters = languages;
+                config.SelectedAuthorFilters = authors;
             });
         }
         catch (Exception ex) { ReportError(ex); }
@@ -491,10 +514,14 @@ internal sealed class MainWindow : Window
     {
         if (catalog is null) return;
         var previous = modsList.SelectedItem as LinuxModEntry;
+        // Any of the ticked entries within a group, and every group that has a tick. A saved author
+        // whose catalog did not load this time filters nothing, as on Windows.
+        var authors = catalog.Mods.Select(mod => mod.Author.Id).Where(selectedAuthors.Contains)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var visible = catalog.Mods.Where(mod =>
             (selectedTags.Count == 0 || mod.Game.Tags.Any(selectedTags.Contains)) &&
             (selectedLanguages.Count == 0 || mod.Game.Languages.Any(selectedLanguages.Contains)) &&
-            (selectedAuthors.Count == 0 || selectedAuthors.Contains(mod.Author.Author))).ToArray();
+            (authors.Count == 0 || authors.Contains(mod.Author.Id))).ToArray();
         modsList.ItemsSource = visible;
         modsList.SelectedItem = previous is null ? null : visible.FirstOrDefault(mod =>
             mod.Author.Id == previous.Author.Id && mod.Game.GameId == previous.Game.GameId);
@@ -692,6 +719,11 @@ internal sealed class MainWindow : Window
             FontWeight = Avalonia.Media.FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center });
         root.Children.Add(header);
         var gameActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        // Updates straight to the newest release in the chosen channel, just before Play, so
+        // updating before playing is one step. Shown only when that update can run here.
+        var updateNewest = new Button { IsVisible = false };
+        ModRelease? newestUpdate = null;
+        gameActions.Children.Add(updateNewest);
         if (mod.Install is not null)
         {
             root.Children.Add(new TextBlock { Text = "Install path: " + mod.Install.InstallPath,
@@ -722,16 +754,21 @@ internal sealed class MainWindow : Window
                 installGame.Click += async (_, _) => await InstallGameAsync(mod);
                 gameActions.Children.Add(installGame);
             }
-            else if (mod.Game.Dependencies.Any(dependency => dependency.IsGameInstaller))
+            // A Steam game is found through Steam, never chosen by folder; its availability text
+            // says to install it through Steam.
+            else if (!mod.IsSteamGame && mod.Game.Dependencies.Any(dependency => dependency.IsGameInstaller))
                 root.Children.Add(new TextBlock
                 {
                     Text = "The author has not provided a supported native Linux game or emulator installer. If you already installed it, choose its folder.",
                     TextWrapping = Avalonia.Media.TextWrapping.Wrap
                 });
-            var browse = new Button { Content = "Browse for Folder" };
-            AutomationProperties.SetName(browse, "Browse for " + mod.Game.DisplayName + " folder");
-            browse.Click += async (_, _) => await BrowseForGameAsync(mod);
-            gameActions.Children.Add(browse);
+            if (!mod.IsSteamGame)
+            {
+                var browse = new Button { Content = "Browse for Folder" };
+                AutomationProperties.SetName(browse, "Browse for " + mod.Game.DisplayName + " folder");
+                browse.Click += async (_, _) => await BrowseForGameAsync(mod);
+                gameActions.Children.Add(browse);
+            }
         }
         root.Children.Add(gameActions);
         var author = new Button { Content = "Developer" };
@@ -829,7 +866,7 @@ internal sealed class MainWindow : Window
                 catch (Exception ex) { detailsStatus.Text = ex.Message; }
                 finally { busy = false; loginSettings.IsEnabled = true; }
             };
-            gameActions.Children.Insert(Math.Min(1, gameActions.Children.Count), loginSettings);
+            gameActions.Children.Insert(Math.Min(2, gameActions.Children.Count), loginSettings);
         }
 
         void UpdateReleases()
@@ -843,6 +880,11 @@ internal sealed class MainWindow : Window
             // Start on a release the user can install now, not one awaiting a new Patreon sign-in.
             var first = Array.FindIndex(releases, release => !mod.ReleasesNeedingPatreonSignIn.Contains(release));
             versionChoice.SelectedIndex = releases.Length == 0 ? -1 : Math.Max(first, 0);
+            newestUpdate = chosenChannel is null ? null : mod.NewestUpdate(chosenChannel);
+            updateNewest.IsVisible = newestUpdate is not null && mod.InstallUnavailableReason(newestUpdate) is null &&
+                mod.CanUpdateTo(newestUpdate);
+            updateNewest.Content = newestUpdate is null ? null : $"Update {mod.ModName} to {newestUpdate.Version}";
+            AutomationProperties.SetName(updateNewest, updateNewest.Content as string);
         }
         void UpdateActions()
         {
@@ -869,6 +911,8 @@ internal sealed class MainWindow : Window
         install.Click += async (_, _) => await ApplyReleaseAsync(mod, (versionChoice.SelectedItem as ReleaseChoice)?.Release,
             update: false, detailsStatus, downloadProgress);
         update.Click += async (_, _) => await ApplyReleaseAsync(mod, (versionChoice.SelectedItem as ReleaseChoice)?.Release,
+            update: true, detailsStatus, downloadProgress);
+        updateNewest.Click += async (_, _) => await ApplyReleaseAsync(mod, newestUpdate,
             update: true, detailsStatus, downloadProgress);
         uninstall.Click += async (_, _) => await UninstallAsync(mod, detailsStatus);
         changelog.Click += async (_, _) =>
@@ -1167,6 +1211,7 @@ internal sealed class MainWindow : Window
 
     private async Task BrowseForGameAsync(LinuxModEntry mod)
     {
+        if (mod.IsSteamGame) return;
         try
         {
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions

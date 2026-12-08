@@ -1,0 +1,101 @@
+<Window x:Class="AccessibilityModManager.App.Views.FiltersDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:AccessibilityModManager.App.ViewModels"
+        d:DataContext="{d:DesignInstance vm:GamesListViewModel}"
+        mc:Ignorable="d"
+        Title="Filters"
+        Height="480" Width="720"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResizeWithGrip"
+        AutomationProperties.Name="Filters">
+
+    <Window.Resources>
+        <!-- Multiple selection is the filter state: arrows move between entries without changing
+             anything, Space ticks or unticks one, and UIA's SelectionItem pattern reports each
+             entry as selected or not selected. The container binding keeps the view model the
+             source of truth, so Clear all and a refresh show up here too. -->
+        <Style x:Key="FilterListStyle" TargetType="ListBox">
+            <Setter Property="SelectionMode" Value="Multiple"/>
+            <Setter Property="DisplayMemberPath" Value="Label"/>
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="Once"/>
+            <!-- Every entry realised, so each one's selection state is always in the UIA tree. -->
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="False"/>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/>
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Any of the ticked entries within a list, and every list that has a tick. -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <Label Grid.Row="0" Grid.Column="0" Content="Tags" Target="{Binding ElementName=TagsList}"/>
+            <ListBox Grid.Row="1" Grid.Column="0"
+                     x:Name="TagsList"
+                     Style="{StaticResource FilterListStyle}"
+                     ItemsSource="{Binding TagFilters}"
+                     AutomationProperties.Name="Tags"
+                     Margin="0,0,8,0"/>
+
+            <Label Grid.Row="0" Grid.Column="1" Content="Languages" Target="{Binding ElementName=LanguagesList}"/>
+            <ListBox Grid.Row="1" Grid.Column="1"
+                     x:Name="LanguagesList"
+                     Style="{StaticResource FilterListStyle}"
+                     ItemsSource="{Binding LanguageFilters}"
+                     AutomationProperties.Name="Languages"
+                     Margin="0,0,8,0"/>
+
+            <Label Grid.Row="0" Grid.Column="2" Content="Authors" Target="{Binding ElementName=AuthorsList}"/>
+            <ListBox Grid.Row="1" Grid.Column="2"
+                     x:Name="AuthorsList"
+                     Style="{StaticResource FilterListStyle}"
+                     ItemsSource="{Binding AuthorFilters}"
+                     AutomationProperties.Name="Authors"/>
+        </Grid>
+
+        <!-- Shown, never spoken. This count changes on every tick, and announcing it on top of the
+             entry's own state turned each Space press into two sentences. -->
+        <TextBlock Grid.Row="1"
+                   Text="{Binding MatchCountText}"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
+                   Margin="0,12,0,0"/>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Clear all"
+                    Click="ClearAll_Click"
+                    IsEnabled="{Binding HasAnyFilterSelected}"
+                    AutomationProperties.Name="Clear all"
+                    Margin="0,0,8,0" MinWidth="80"/>
+            <Button Content="Close"
+                    Click="Close_Click"
+                    IsCancel="True"
+                    AutomationProperties.Name="Close"
+                    MinWidth="80"/>
+        </StackPanel>
+    </Grid>
+</Window>

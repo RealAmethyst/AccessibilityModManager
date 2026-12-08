@@ -115,10 +115,19 @@ public partial class GameDetailsViewModel : ObservableObject
     public ObservableCollection<DependencyItemViewModel> Dependencies { get; } = [];
 
     /// <summary>
-    /// True if at least one ModReleaseGroup currently reports an installed version. Drives the
-    /// Play button's visibility — no point launching the game if no mod is installed.
+    /// True when the game is present and at least one ModReleaseGroup reports an installed version.
+    /// Drives the Play button's visibility — no point launching the game if no mod is installed,
+    /// and nothing to launch when the game itself was not found.
     /// </summary>
-    public bool AnyModInstalled => ModGroups.Any(g => g.IsInstalled);
+    public bool CanPlay => IsGameInstalled && ModGroups.Any(g => g.IsInstalled);
+
+    /// <summary>
+    /// The game has a Steam app id but was not found. Steam installs it; the manager offers no
+    /// folder choice and no mod install for it, and the page explains why.
+    /// </summary>
+    public bool NeedsSteamInstall => _gameInstall == null && !string.IsNullOrWhiteSpace(_gameDef?.SteamAppId);
+
+    public const string SteamInstallMessage = "Install this game through Steam to install the mod.";
 
     /// <summary>
     /// Raised after a successful install / update / uninstall (and the user has dismissed the
@@ -240,13 +249,16 @@ public partial class GameDetailsViewModel : ObservableObject
         // Named off the OWNER the caller passed, not off gameInstall.PluginId — see _ownerPlugin.
         SetOwner(ownerPlugin, ownerPlugin?.Id ?? gameInstall.PluginId);
         OnPropertyChanged(nameof(IsGameInstalled));
+        OnPropertyChanged(nameof(NeedsSteamInstall));
         _ = InitializeAsync();
     }
 
     /// <summary>
-    /// Opens details for a game that isn't installed yet but declares a game-installer dependency.
-    /// The version picker + Install still show; the game itself is installed as the first step of
-    /// the install (see <see cref="EnsureGameInstalledAsync"/>).
+    /// Opens details for a game that wasn't found, so its description, versions and changelogs can
+    /// still be read. For a game with a game-installer dependency the version picker + Install
+    /// still show, and the game itself is installed as the first step of the install (see
+    /// <see cref="EnsureGameInstalledAsync"/>). A Steam game offers no install: Steam installs it
+    /// (<see cref="NeedsSteamInstall"/>).
     /// </summary>
     public void LoadUninstalled(
         GameDefinition game,
@@ -265,6 +277,7 @@ public partial class GameDetailsViewModel : ObservableObject
         // comes from the caller, because only it holds the registry entry.
         SetOwner(ownerPlugin, pluginId);
         OnPropertyChanged(nameof(IsGameInstalled));
+        OnPropertyChanged(nameof(NeedsSteamInstall));
         _ = InitializeAsync();
     }
 
@@ -357,7 +370,12 @@ public partial class GameDetailsViewModel : ObservableObject
                     // Patreon sign-in, when the channel has one.
                     SelectedRelease = filtered.FirstOrDefault(r =>
                         r.Patreon is not { } gate || !_patreon.NeedsSignInAgainFor(gate)) ?? filtered.First(),
+                    ReleasesNeedingSignIn = filtered
+                        .Where(r => r.Patreon is { } gate && _patreon.NeedsSignInAgainFor(gate))
+                        .ToHashSet(),
                     InstalledVersion = pluginReceipt?.InstalledVersion,
+                    IsGameInstalled = _gameInstall != null,
+                    NeedsSteamInstall = NeedsSteamInstall,
                     ExplicitModName = gameDef?.ModName,
                     Description = gameDef?.Description
                 });
@@ -375,7 +393,7 @@ public partial class GameDetailsViewModel : ObservableObject
             }
 
             // ModGroups now reflects current installed state — re-evaluate the Play button gate.
-            OnPropertyChanged(nameof(AnyModInstalled));
+            OnPropertyChanged(nameof(CanPlay));
 
             // Hide the Channel selector when there's only one channel offered across all
             // releases — saves tab stops + visual clutter when no beta builds exist.
@@ -513,6 +531,9 @@ public partial class GameDetailsViewModel : ObservableObject
         };
         InstallPath = installPath;
         OnPropertyChanged(nameof(IsGameInstalled));
+        OnPropertyChanged(nameof(NeedsSteamInstall));
+        OnPropertyChanged(nameof(CanPlay));
+        foreach (var group in ModGroups) group.IsGameInstalled = true;
         _logger.Information("Game {GameId} present at {Path}; continuing with the mod install", GameId, installPath);
     }
 
@@ -824,16 +845,28 @@ public partial class GameDetailsViewModel : ObservableObject
 
     [RelayCommand]
     private Task InstallAsync(ModReleaseGroup? group, CancellationToken ct) =>
-        RunInstallOrUpdate(group, ct, isUpdate: false);
+        RunInstallOrUpdate(group, group?.SelectedRelease, ct, isUpdate: false);
 
     [RelayCommand]
     private Task UpdateAsync(ModReleaseGroup? group, CancellationToken ct) =>
-        RunInstallOrUpdate(group, ct, isUpdate: true);
+        RunInstallOrUpdate(group, group?.SelectedRelease, ct, isUpdate: true);
 
-    private async Task RunInstallOrUpdate(ModReleaseGroup? group, CancellationToken ct, bool isUpdate)
+    /// <summary>
+    /// The Update button beside Play: straight to the newest release the user can install, through
+    /// the same flow as the card's Update, whatever the card's version selector shows.
+    /// </summary>
+    [RelayCommand]
+    private Task UpdateToNewestAsync(ModReleaseGroup? group, CancellationToken ct) =>
+        RunInstallOrUpdate(group, group?.NewestUpdate, ct, isUpdate: true);
+
+    private async Task RunInstallOrUpdate(ModReleaseGroup? group, ModRelease? release, CancellationToken ct, bool isUpdate)
     {
-        if (_checkingBeforePlay || group?.SelectedRelease == null) return;
-        var release = group.SelectedRelease;
+        if (_checkingBeforePlay || group == null || release == null) return;
+        if (NeedsSteamInstall)
+        {
+            StatusMessage = SteamInstallMessage;
+            return;
+        }
         if (_directory is not null)
         {
             try
@@ -1032,7 +1065,7 @@ public partial class GameDetailsViewModel : ObservableObject
             }
 
             group.InstalledVersion = release.Version;
-            OnPropertyChanged(nameof(AnyModInstalled));
+            OnPropertyChanged(nameof(CanPlay));
             // The install may have auto-installed dependencies — re-check so the Dependencies
             // section doesn't keep announcing them as missing (finding 34).
             await TryRefreshDependencyListAsync(ct);
@@ -1092,7 +1125,7 @@ public partial class GameDetailsViewModel : ObservableObject
             var scriptHost = _createUninstallScriptHost();
             await _installerEngine.UninstallAsync(_gameInstall, group.PluginId, scriptHost, ct);
             group.InstalledVersion = null;
-            OnPropertyChanged(nameof(AnyModInstalled));
+            OnPropertyChanged(nameof(CanPlay));
             // Uninstall can release dependencies (refcount to zero removes a loader) — re-check
             // so the list reflects it (finding 34).
             await TryRefreshDependencyListAsync(ct);
@@ -1387,13 +1420,50 @@ public partial class ModReleaseGroup : ObservableObject
     /// </summary>
     public string? Description { get; init; }
 
+    /// <summary>
+    /// Releases listed only so the user learns to sign in to Patreon again. Never offered as the
+    /// newest update: the user may not be entitled to them.
+    /// </summary>
+    public IReadOnlySet<ModRelease> ReleasesNeedingSignIn { get; init; } = new HashSet<ModRelease>();
+
+    /// <summary>
+    /// The game has a Steam app id and was not found: no Install, and the card says Steam installs
+    /// the game instead. See <see cref="GameDetailsViewModel.NeedsSteamInstall"/>.
+    /// </summary>
+    public bool NeedsSteamInstall { get; init; }
+
     [ObservableProperty]
     private ModRelease? _selectedRelease;
 
     [ObservableProperty]
     private string? _installedVersion;
 
+    /// <summary>
+    /// The game itself was found. Update and Uninstall need its folder, so they hide without it.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isGameInstalled;
+
     public bool IsInstalled => InstalledVersion != null;
+
+    public bool ShowInstall => !IsInstalled && !NeedsSteamInstall;
+    public bool ShowUpdate => CanUpdate && IsGameInstalled;
+    public bool ShowUninstall => IsInstalled && IsGameInstalled;
+
+    /// <summary>
+    /// The newest release in this channel that is newer than the installed version and can be
+    /// installed now, or null. <see cref="Releases"/> is already sorted newest first and holds only
+    /// releases this user may see.
+    /// </summary>
+    public ModRelease? NewestUpdate => IsInstalled && IsGameInstalled
+        ? Releases.FirstOrDefault(r => !ReleasesNeedingSignIn.Contains(r) &&
+                                       VersionComparer.Instance.Compare(r.Version, InstalledVersion) > 0)
+        : null;
+
+    public bool HasNewestUpdate => NewestUpdate != null;
+
+    /// <summary>Label and accessible name of the Update button beside Play.</summary>
+    public string NewestUpdateButtonName => NewestUpdate is { } newest ? $"Update {ModName} to {newest.Version}" : "";
 
     /// <summary>Semantic comparison, not string inequality: "1.0" and "1.0.0" are the same
     /// version and must not offer an Update/Downgrade that goes nowhere.</summary>
@@ -1463,16 +1533,35 @@ public partial class ModReleaseGroup : ObservableObject
     partial void OnInstalledVersionChanged(string? value)
     {
         OnPropertyChanged(nameof(IsInstalled));
+        OnPropertyChanged(nameof(ShowInstall));
+        OnPropertyChanged(nameof(ShowUninstall));
+        OnNewestUpdateChanged();
         OnPropertyChanged(nameof(CanUpdate));
+        OnPropertyChanged(nameof(ShowUpdate));
         OnPropertyChanged(nameof(IsDowngrade));
         OnPropertyChanged(nameof(UpdateButtonLabel));
         OnPropertyChanged(nameof(UpdateButtonName));
         OnPropertyChanged(nameof(AnnouncementText));
     }
 
+    partial void OnIsGameInstalledChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowUpdate));
+        OnPropertyChanged(nameof(ShowUninstall));
+        OnNewestUpdateChanged();
+    }
+
+    private void OnNewestUpdateChanged()
+    {
+        OnPropertyChanged(nameof(NewestUpdate));
+        OnPropertyChanged(nameof(HasNewestUpdate));
+        OnPropertyChanged(nameof(NewestUpdateButtonName));
+    }
+
     partial void OnSelectedReleaseChanged(ModRelease? value)
     {
         OnPropertyChanged(nameof(CanUpdate));
+        OnPropertyChanged(nameof(ShowUpdate));
         OnPropertyChanged(nameof(IsDowngrade));
         OnPropertyChanged(nameof(UpdateButtonLabel));
         OnPropertyChanged(nameof(UpdateButtonName));

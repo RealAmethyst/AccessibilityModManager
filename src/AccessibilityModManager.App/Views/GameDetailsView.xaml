@@ -45,9 +45,29 @@
                 <Run Text="Install path: "/>
                 <Run Text="{Binding InstallPath, Mode=OneWay}" FontWeight="SemiBold"/>
             </TextBlock>
+            <!-- One Update per installed mod with a newer installable release in this channel, just
+                 before Play, so updating before playing is one step. Same flow as the card's
+                 Update, always to the newest release. -->
+            <controls:FlatItemsControl ItemsSource="{Binding ModGroups}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:ModReleaseGroup}">
+                        <Button Content="{Binding NewestUpdateButtonName}"
+                                Command="{Binding DataContext.UpdateToNewestCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}"
+                                Visibility="{Binding HasNewestUpdate, Converter={StaticResource BoolToVisConverter}}"
+                                AutomationProperties.Name="{Binding NewestUpdateButtonName}"
+                                Margin="0,0,8,0"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </controls:FlatItemsControl>
             <Button Content="Play"
                     Command="{Binding PlayCommand}"
-                    Visibility="{Binding AnyModInstalled, Converter={StaticResource BoolToVisConverter}}"
+                    Visibility="{Binding CanPlay, Converter={StaticResource BoolToVisConverter}}"
                     AutomationProperties.Name="{Binding DisplayName, StringFormat='Play {0}'}"
                     Margin="0,0,8,0"/>
             <!-- Shortcut to the developer whose mod this page is showing: their other mods, their
@@ -103,6 +123,7 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0" FontSize="16" FontWeight="SemiBold">
@@ -146,24 +167,38 @@
                                           MinWidth="150"/>
                             </StackPanel>
 
+                            <!-- Where Install would be, for a Steam game that was not found. A
+                                 read-only TextBox like the description, so it is a tab stop the
+                                 screen reader reads inside the card. -->
+                            <TextBox Grid.Row="3"
+                                     Text="{x:Static vm:GameDetailsViewModel.SteamInstallMessage}"
+                                     controls:ReadOnlyText.IsEnabled="True"
+                                     TextWrapping="Wrap"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     Padding="0"
+                                     Margin="0,8,0,0"
+                                     AutomationProperties.Name="Availability"
+                                     Visibility="{Binding NeedsSteamInstall, Converter={StaticResource BoolToVisConverter}}"/>
+
                             <!-- Action buttons -->
-                            <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,8,0,0">
+                            <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,8,0,0">
                                 <Button Content="Install"
                                         Command="{Binding DataContext.InstallCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}"
-                                        Visibility="{Binding IsInstalled, Converter={StaticResource InvertBoolToVisConverter}}"
+                                        Visibility="{Binding ShowInstall, Converter={StaticResource BoolToVisConverter}}"
                                         AutomationProperties.Name="{Binding InstallButtonName}"
                                         Margin="0,0,8,0"/>
                                 <Button Content="{Binding UpdateButtonLabel}"
                                         Command="{Binding DataContext.UpdateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}"
-                                        Visibility="{Binding CanUpdate, Converter={StaticResource BoolToVisConverter}}"
+                                        Visibility="{Binding ShowUpdate, Converter={StaticResource BoolToVisConverter}}"
                                         AutomationProperties.Name="{Binding UpdateButtonName}"
                                         Margin="0,0,8,0"/>
                                 <Button Content="Uninstall"
                                         Command="{Binding DataContext.UninstallCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}"
-                                        Visibility="{Binding IsInstalled, Converter={StaticResource BoolToVisConverter}}"
+                                        Visibility="{Binding ShowUninstall, Converter={StaticResource BoolToVisConverter}}"
                                         AutomationProperties.Name="{Binding UninstallButtonName}"
                                         Margin="0,0,8,0"/>
                                 <Button Content="View changelog"

@@ -29,6 +29,13 @@ public sealed class AppConfig
     public Dictionary<string, List<string>> KnownPluginGameIds { get; set; } = [];
 
     /// <summary>
+    /// Every developer id the live signed registry has listed, kept after a developer leaves so a
+    /// return is not announced as new. Null until the first live registry sets the baseline, which
+    /// keeps "never checked" apart from an empty registry.
+    /// </summary>
+    public List<string>? KnownRegistryPluginIds { get; set; }
+
+    /// <summary>
     /// The last index address the SIGNED registry gave for each plugin id, recorded every time one
     /// of its catalogs is read.
     ///
@@ -72,7 +79,7 @@ public sealed class AppConfig
     /// <summary>
     /// Filter selections on the Mods tab. Persisted across sessions so a user who always
     /// browses with "controller-support" filtered on doesn't have to re-check it every launch.
-    /// "Reset filters" in the sidebar clears these.
+    /// "Clear all" in the Filters dialog clears these.
     /// </summary>
     public List<string> SelectedTagFilters { get; set; } = [];
     public List<string> SelectedLanguageFilters { get; set; } = [];

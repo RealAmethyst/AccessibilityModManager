@@ -171,15 +171,15 @@ public partial class App : Application
                 },
                 (game, pluginId, activeIndexes, owner) =>
                 {
-                    // Not-detected game with a game-installer dependency: open Game Details in the
-                    // not-installed state so Install can fetch the game first, then the mod.
+                    // Not-detected game: open Game Details in the not-installed state, where Install
+                    // can fetch the game first when it has a game-installer dependency.
                     var detailsVm = CreateGameDetailsViewModel(sp, mainVm!);
                     detailsVm.LoadUninstalled(game, pluginId, activeIndexes, owner);
                     mainVm!.ShowGameDetails(detailsVm);
                 },
                 BrowseForFolder);
 
-            gamesListVm.NewGamesAvailable += messages => ShowInfoDialog("New games", string.Join(Environment.NewLine, messages));
+            gamesListVm.CatalogNewsAvailable += ShowInfoDialog;
 
             // Adding or removing a source changes which catalogs the Mods tab reads, so it has to
             // re-read them. Without this, a user adds a source, is told it worked, and finds no new
@@ -249,8 +249,8 @@ public partial class App : Application
             },
             (game, pluginId, activeIndexes) =>
             {
-                // Not-detected game with a game-installer dep, opened from a developer's page:
-                // open Game Details in the not-installed state, returning here on Back.
+                // Not-detected game, opened from a developer's page: open Game Details in the
+                // not-installed state, returning here on Back.
                 var detailsVm = CreateGameDetailsViewModel(sp, mainVm);
                 detailsVm.LoadUninstalled(game, pluginId, activeIndexes, plugin);
                 mainVm.ShowGameDetails(detailsVm, plugin);

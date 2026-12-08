@@ -60,6 +60,12 @@ public sealed record LinuxModEntry(
     /// </summary>
     public IReadOnlySet<ModRelease> ReleasesNeedingPatreonSignIn { get; init; } = new HashSet<ModRelease>();
 
+    /// <summary>
+    /// A game the catalog identifies by Steam app ID. It is found through Steam only; the manager
+    /// never asks for its folder.
+    /// </summary>
+    public bool IsSteamGame => !string.IsNullOrWhiteSpace(Game.EffectiveSteamAppId);
+
     /// <summary>True when the release replaces the installed mod in the same kind of setup.</summary>
     public bool CanUpdateTo(ModRelease release) =>
         MatchesInstalledTarget(release) &&
@@ -159,7 +165,9 @@ public sealed record LinuxModEntry(
     public string? InstallUnavailableReason(ModRelease release)
     {
         if (ReleasesNeedingPatreonSignIn.Contains(release)) return PatreonService.SignInAgainMessage;
-        if (Install is null) return "Choose the game's installation folder first.";
+        if (Install is null) return IsSteamGame
+            ? "Install this game through Steam to install the mod."
+            : "Choose the game's installation folder first.";
         var target = ReleaseTarget.ForRuntime(release.TargetPlatform);
         if (target == ReleaseTarget.XivLauncher)
         {
@@ -196,7 +204,8 @@ public sealed record LinuxModEntry(
 public sealed record LinuxCatalog(
     IReadOnlyList<LinuxModEntry> Mods, IReadOnlyList<LinuxAuthorEntry> Authors,
     IReadOnlyList<UserPluginSource> UserSources,
-    IReadOnlyList<string> Unavailable, bool FromCache, IReadOnlyList<ObservedPluginGames> Observations);
+    IReadOnlyList<string> Unavailable, bool FromCache, IReadOnlyList<ObservedPluginGames> Observations,
+    ObservedRegistry Registry);
 
 public sealed class LinuxCatalogService(HttpClient httpClient, ILogger logger,
     PatreonService? patreon = null)
@@ -299,6 +308,10 @@ public sealed class LinuxCatalogService(HttpClient httpClient, ILogger logger,
             mods.OrderBy(mod => mod.ModName, StringComparer.CurrentCultureIgnoreCase).ToArray(),
             authors.OrderBy(author => author.Author, StringComparer.CurrentCultureIgnoreCase).ToArray(),
             accepted.Accepted,
-            unavailable, fromCache, observations);
+            unavailable, fromCache, observations,
+            new ObservedRegistry(registry.Value.Plugins.Select(plugin => new RegistryDeveloper(plugin.Id,
+                authors.FirstOrDefault(author => author.Id == plugin.Id)?.Author ??
+                (string.IsNullOrWhiteSpace(plugin.Author) ? plugin.Id : plugin.Author))).ToArray(),
+                registry.FromCache));
     }
 }

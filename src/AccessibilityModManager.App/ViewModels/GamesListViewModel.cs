@@ -15,7 +15,8 @@ public partial class GamesListViewModel : ObservableObject
 {
     private readonly IPluginRegistryClient _registryClient;
     private readonly IPluginRepoClient _repoClient;
-    public event Action<IReadOnlyList<string>>? NewGamesAvailable;
+    /// <summary>Raised with a popup title and message when developers or games newly joined the catalog.</summary>
+    public event Action<string, string>? CatalogNewsAvailable;
     private readonly IConfigService _configService;
     private readonly IReceiptStore _receiptStore;
     private readonly IGameVerifier _gameVerifier;
@@ -88,7 +89,7 @@ public partial class GamesListViewModel : ObservableObject
     [ObservableProperty]
     private string? _statusAnnouncement;
 
-    /// <summary>Shown beside the filters, never announced — see <see cref="StatusAnnouncement"/>.</summary>
+    /// <summary>Shown in the Filters dialog, never announced — see <see cref="StatusAnnouncement"/>.</summary>
     [ObservableProperty]
     private string? _matchCountText;
 
@@ -112,16 +113,29 @@ public partial class GamesListViewModel : ObservableObject
     public ObservableCollection<AuthorFilterItem> AuthorFilters { get; } = [];
 
     /// <summary>
-    /// Drives the Clear button. Counts author selections being held for developers with no checkbox
-    /// this refresh: without them the Clear button goes disabled while a saved selection is still
-    /// in effect, so the user has no way to get rid of a filter that will silently come back when
-    /// that developer's catalog loads again.
+    /// Drives the Clear all button. Counts author selections being held for developers with no
+    /// entry in the Authors list this refresh: without them the button goes disabled while a saved
+    /// selection is still in effect, so the user has no way to get rid of a filter that will
+    /// silently come back when that developer's catalog loads again.
     /// </summary>
-    public bool HasAnyFilterSelected =>
-        TagFilters.Any(f => f.IsSelected) ||
-        LanguageFilters.Any(f => f.IsSelected) ||
-        AuthorFilters.Any(f => f.IsSelected) ||
-        _hiddenSelectedAuthors.Count > 0;
+    public bool HasAnyFilterSelected => ActiveFilterCount > 0;
+
+    /// <summary>Every selected filter, held author selections included, as Clear all would remove them.</summary>
+    public int ActiveFilterCount =>
+        TagFilters.Count(f => f.IsSelected) +
+        LanguageFilters.Count(f => f.IsSelected) +
+        AuthorFilters.Count(f => f.IsSelected) +
+        _hiddenSelectedAuthors.Count;
+
+    /// <summary>Label and accessible name of the main page's Filters button.</summary>
+    public string FiltersButtonName => ActiveFilterCount == 0 ? "Filters" : $"Filters, {ActiveFilterCount} active";
+
+    private void OnFilterSelectionChanged()
+    {
+        OnPropertyChanged(nameof(HasAnyFilterSelected));
+        OnPropertyChanged(nameof(ActiveFilterCount));
+        OnPropertyChanged(nameof(FiltersButtonName));
+    }
 
     public GamesListViewModel(
         IPluginRegistryClient registryClient,
@@ -414,6 +428,7 @@ public partial class GamesListViewModel : ObservableObject
                         DeveloperName = ResolveDeveloperName(pluginId, index, impersonators),
                         IsDetected = install != null,
                         HasGameInstaller = DependencyTargeting.ForTarget(game.Dependencies, ReleaseTarget.Windows).Any(d => d.IsGameInstaller),
+                        HasSteamAppId = !string.IsNullOrWhiteSpace(game.SteamAppId),
                         InstallPath = install?.InstallPath,
                         InstalledVersion = receipt?.InstalledVersion,
                         HasUpdate = hasUpdate,
@@ -458,8 +473,13 @@ public partial class GamesListViewModel : ObservableObject
 
             // Spoken only when something is actually wrong. A plain count is shown and left alone.
             StatusAnnouncement = unavailable.Count > 0 || anyFromCache ? StatusMessage : null;
+            var developers = await new NewDeveloperNotifications(_configService).ObserveAsync(new ObservedRegistry(
+                registry.Plugins.Select(p => new RegistryDeveloper(p.Id,
+                    DeveloperNames.Resolve(activeIndexes.GetValueOrDefault(p.Id), p, p.Id))).ToList(),
+                registryFetch.FromCache));
             var additions = await new NewGameNotifications(_configService).ObserveAsync(observations);
-            if (additions.Count > 0) NewGamesAvailable?.Invoke(additions);
+            if (NewDeveloperNotifications.Describe(developers, additions) is { } news)
+                CatalogNewsAvailable?.Invoke(news.Title, news.Message);
         }
         catch (OperationCanceledException)
         {
@@ -611,8 +631,6 @@ public partial class GamesListViewModel : ObservableObject
     private void OpenGameDetails(ModItemViewModel? mod)
     {
         if (mod == null) return;
-        // Detected games open normally; an undetected game opens only if it can install itself.
-        if (!mod.IsDetected && !mod.HasGameInstaller) return;
 
         // Scope the navigation payload to this mod's developer so Game Details shows just one
         // mod card (not every developer's mods for that game). Matches Developer Details flow.
@@ -630,9 +648,9 @@ public partial class GamesListViewModel : ObservableObject
         }
         else
         {
-            // Not installed yet, but the game declares a game-installer dependency: open Game
-            // Details in the not-installed state so the user can pick a version and Install —
-            // which runs the game installer first, then the mod.
+            // Not detected: open Game Details in the not-installed state, so the mod's description,
+            // versions and changelogs can be read. A game-installer dependency lets Install fetch
+            // the game first; a Steam game offers no install until Steam has installed it.
             var def = pluginIndex.Games.FirstOrDefault(g => g.GameId == mod.GameId);
             if (def == null) return;
             _navigateToDetailsUninstalled(def, mod.PluginId, scoped, owner);
@@ -662,7 +680,8 @@ public partial class GamesListViewModel : ObservableObject
     [RelayCommand]
     private async Task BrowseForGameAsync(ModItemViewModel? mod)
     {
-        if (mod == null) return;
+        // A Steam game is found through Steam, never through a chosen folder.
+        if (mod == null || mod.HasSteamAppId) return;
         if (!_lastGameMap.TryGetValue(mod.GameId, out var pluginGames) || pluginGames.Count == 0)
         {
             ReportSpoken("Game definition not loaded — try refreshing first.");
@@ -709,87 +728,53 @@ public partial class GamesListViewModel : ObservableObject
         var savedLangs = new HashSet<string>(config.SelectedLanguageFilters, StringComparer.OrdinalIgnoreCase);
         var savedAuthors = new HashSet<string>(config.SelectedAuthorFilters, StringComparer.OrdinalIgnoreCase);
 
+        // The option lists are shared with the Linux manager, so both offer the same choices.
         TagFilters.Clear();
-        foreach (var tag in TagCatalog.Core)
+        foreach (var tag in FilterOptions.Tags(_allMods.SelectMany(m => m.Tags)))
         {
             TagFilters.Add(new TagFilterItem(
-                tag.Id, tag.Label, tag.Category,
+                tag.Id, tag.Label, TagCatalog.FindById(tag.Id)?.Category ?? "Custom",
                 isSelected: savedTags.Contains(tag.Id),
-                onToggle: OnFilterToggled));
-        }
-        // Custom tags found across loaded mods get appended after the core list.
-        var customTagIds = _allMods
-            .SelectMany(m => m.Tags)
-            .Where(id => TagCatalog.FindById(id) == null)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase);
-        foreach (var customId in customTagIds)
-        {
-            TagFilters.Add(new TagFilterItem(
-                customId, customId, "Custom",
-                isSelected: savedTags.Contains(customId),
                 onToggle: OnFilterToggled));
         }
 
         LanguageFilters.Clear();
-        // Always show the curated language catalog so users can pick filters even when no
-        // loaded mod has declared a language yet. Mirrors the Tags section where the core
-        // tag list is always available regardless of what mods have selected.
-        var seenCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var lang in LanguageCatalog.All)
+        foreach (var lang in FilterOptions.Languages(_allMods.SelectMany(m => m.Languages)))
         {
             LanguageFilters.Add(new LanguageFilterItem(
-                lang.Code, lang.Label,
-                isSelected: savedLangs.Contains(lang.Code),
-                onToggle: OnFilterToggled));
-            seenCodes.Add(lang.Code);
-        }
-        // Append any extra codes that some mod declared but the catalog doesn't list, so we
-        // never silently hide a filter the user might be looking for.
-        var extras = _allMods
-            .SelectMany(m => m.Languages)
-            .Where(c => !seenCodes.Contains(c))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(c => c, StringComparer.OrdinalIgnoreCase);
-        foreach (var code in extras)
-        {
-            LanguageFilters.Add(new LanguageFilterItem(
-                code, LanguageCatalog.LabelFor(code),
-                isSelected: savedLangs.Contains(code),
+                lang.Id, lang.Label,
+                isSelected: savedLangs.Contains(lang.Id),
                 onToggle: OnFilterToggled));
         }
 
         AuthorFilters.Clear();
         // Labelled with the developer's name; still keyed by plugin id, which is what filtering
-        // and the saved config use. Sorted by what the user reads, not by the internal id.
-        var presentAuthors = _allMods
-            .GroupBy(m => m.PluginId, StringComparer.OrdinalIgnoreCase)
-            .Select(g => (PluginId: g.Key, Label: g.First().DeveloperName))
-            .OrderBy(a => a.Label, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(a => a.PluginId, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        // and the saved config use.
+        var presentAuthors = FilterOptions.Authors(
+            _allMods.Select(m => new FilterOption(m.PluginId, m.DeveloperName)));
 
-        foreach (var (pluginId, label) in presentAuthors)
+        foreach (var author in presentAuthors)
         {
             AuthorFilters.Add(new AuthorFilterItem(
-                pluginId,
-                label,
-                isSelected: savedAuthors.Contains(pluginId),
+                author.Id,
+                author.Label,
+                isSelected: savedAuthors.Contains(author.Id),
                 onToggle: OnFilterToggled));
         }
 
         // A developer whose catalog was refused or is fully gated has no rows this pass, so they
-        // have no checkbox — but the user never unticked them. Remembered here and merged back on
+        // have no list entry — but the user never unticked them. Remembered here and merged back on
         // save, otherwise the next unrelated toggle would quietly rewrite the saved list without
         // them and the filter would come back changed.
         _hiddenSelectedAuthors.Clear();
-        var present = presentAuthors.Select(a => a.PluginId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var present = presentAuthors.Select(a => a.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var saved in savedAuthors.Where(s => !present.Contains(s)))
             _hiddenSelectedAuthors.Add(saved);
 
-        // Rebuilding changes what is selected, so the Clear button's enabled state has to be
-        // re-evaluated — it is computed, and nothing else notifies it from here.
-        OnPropertyChanged(nameof(HasAnyFilterSelected));
+        // Rebuilding changes what is selected, so the Clear all button's enabled state and the
+        // Filters button's count have to be re-evaluated — they are computed, and nothing else
+        // notifies them from here.
+        OnFilterSelectionChanged();
     }
 
     private bool _suppressFilterChanges;
@@ -799,7 +784,7 @@ public partial class GamesListViewModel : ObservableObject
         if (_suppressFilterChanges) return;
         ApplyFilters();
         _ = PersistFiltersAsync();
-        OnPropertyChanged(nameof(HasAnyFilterSelected));
+        OnFilterSelectionChanged();
     }
 
     private void ApplyFilters()
@@ -885,14 +870,14 @@ public partial class GamesListViewModel : ObservableObject
             foreach (var f in LanguageFilters) f.IsSelected = false;
             foreach (var f in AuthorFilters) f.IsSelected = false;
             // Clear means clear: this is the explicit act that also drops selections being held
-            // for developers who have no checkbox right now.
+            // for developers who have no list entry right now.
             _hiddenSelectedAuthors.Clear();
         }
         finally { _suppressFilterChanges = false; }
 
         ApplyFilters();
         _ = PersistFiltersAsync();
-        OnPropertyChanged(nameof(HasAnyFilterSelected));
+        OnFilterSelectionChanged();
     }
 }
 
@@ -986,6 +971,12 @@ public partial class ModItemViewModel : ObservableObject
     /// <summary>True when the game declares a game-installer dependency, so it can be installed
     /// from the not-detected state.</summary>
     public bool HasGameInstaller { get; init; }
+
+    /// <summary>The game has a Steam app id, so Steam finds it and no folder can be chosen for it.</summary>
+    public bool HasSteamAppId { get; init; }
+
+    /// <summary>Drives Browse for Folder: only for an undetected game that Steam doesn't install.</summary>
+    public bool CanBrowseForFolder => !IsDetected && !HasSteamAppId;
     public string? InstallPath { get; init; }
     public string? InstalledVersion { get; init; }
     public bool HasUpdate { get; init; }

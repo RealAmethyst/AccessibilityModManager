@@ -57,37 +57,78 @@ public sealed class NavigationTests
     }
 
     [AvaloniaFact]
-    public void Filter_header_is_named_focusable_and_exposes_expand_collapse_state()
+    public async Task Filter_lists_are_one_tab_stop_each_and_space_ticks_the_focused_entry()
     {
-        var before = new Button { Content = "Before filters" };
-        var check = new CheckBox { Content = "Screen reader" };
-        var expander = new FilterExpander("Tags", check);
-        var after = new Button { Content = "After filters" };
-        var root = new StackPanel();
-        root.Children.Add(before); root.Children.Add(expander); root.Children.Add(after);
-        var window = new Window { Content = root };
-        window.Show();
+        var tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var languages = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "fr" };
+        var authors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var changes = 0;
+        var owner = new Window();
+        owner.Show();
+        var dialog = new FiltersDialog(
+        [
+            new FilterGroup("Tags", [new("screen-reader", "Screen reader supported"), new("audio-cues", "Audio cues")], tags),
+            new FilterGroup("Languages", [new("en", "English"), new("fr", "French")], languages),
+            new FilterGroup("Authors", [new("amethyst", "Amethyst")], authors)
+        ], () => changes++);
+        var closed = dialog.ShowDialog(owner);
+        Dispatcher.UIThread.RunJobs();
         try
         {
-            before.Focus();
-            Press(window, Key.Tab);
-            Assert.True(expander.IsFocused);
-            var peer = ControlAutomationPeer.CreatePeerForElement(expander)!;
-            Assert.Equal("Tags filters", peer.GetName());
-            var provider = Assert.IsAssignableFrom<IExpandCollapseProvider>(peer);
-            Assert.Equal(ExpandCollapseState.Expanded, provider.ExpandCollapseState);
-            Press(window, Key.Space);
-            Assert.Equal(ExpandCollapseState.Collapsed, provider.ExpandCollapseState);
-            Press(window, Key.Tab);
-            Assert.True(after.IsFocused);
-            Press(window, Key.Tab, RawInputModifiers.Shift);
-            Assert.True(expander.IsFocused);
-            Press(window, Key.Enter);
-            Assert.Equal(ExpandCollapseState.Expanded, provider.ExpandCollapseState);
-            Press(window, Key.Tab);
-            Assert.True(check.IsFocused);
+            var lists = dialog.GetVisualDescendants().OfType<ListBox>().ToArray();
+            Assert.Equal(["Tags", "Languages", "Authors"],
+                lists.Select(list => ControlAutomationPeer.CreatePeerForElement(list)!.GetName()));
+            var first = (Control)lists[0].ContainerFromIndex(0)!;
+            Assert.True(first.IsFocused);
+            var peer = ControlAutomationPeer.CreatePeerForElement(first)!;
+            Assert.Equal("Screen reader supported", peer.GetName());
+            Assert.Equal(AutomationControlType.ListItem, peer.GetAutomationControlType());
+            Assert.Empty(peer.GetChildren());
+            var toggle = Assert.IsAssignableFrom<IToggleProvider>(peer);
+            Assert.Equal(ToggleState.Off, toggle.ToggleState);
+            var raised = new List<object?>();
+            peer.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == TogglePatternIdentifiers.ToggleStateProperty) raised.Add(e.NewValue);
+            };
+
+            Press(dialog, Key.Space);
+            Assert.Equal(ToggleState.On, toggle.ToggleState);
+            Assert.Equal([ToggleState.On], raised);
+            Assert.Contains("screen-reader", tags);
+            Assert.Equal(1, changes);
+
+            Press(dialog, Key.Down);
+            var second = (Control)lists[0].ContainerFromIndex(1)!;
+            Assert.True(second.IsFocused);
+            Assert.Equal(ToggleState.Off, ((IToggleProvider)ControlAutomationPeer.CreatePeerForElement(second)!).ToggleState);
+            Assert.Equal(ToggleState.On, toggle.ToggleState);
+            Assert.Single(tags);
+
+            Press(dialog, Key.Tab);
+            Assert.True(lists[1].IsKeyboardFocusWithin);
+            Assert.Equal(ToggleState.On, ((IToggleProvider)ControlAutomationPeer.CreatePeerForElement(
+                (Control)lists[1].ContainerFromIndex(1)!)!).ToggleState);
+            Press(dialog, Key.Tab);
+            Assert.True(lists[2].IsKeyboardFocusWithin);
+
+            var buttons = dialog.GetVisualDescendants().OfType<Button>().ToArray();
+            var clear = buttons.Single(button => button.Content as string == "Clear all");
+            Press(dialog, Key.Tab);
+            Assert.True(clear.IsFocused);
+            Press(dialog, Key.Space);
+            Assert.Empty(tags);
+            Assert.Empty(languages);
+            Assert.Equal(ToggleState.Off, toggle.ToggleState);
+            Assert.False(clear.IsEnabled);
+            Assert.True(second.IsFocused); // The Tags list's current entry.
+
+            // Escape closes on key down, so there is no window left to release the key on.
+            dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
+            Dispatcher.UIThread.RunJobs();
+            await closed;
         }
-        finally { window.Close(); }
+        finally { dialog.Close(); owner.Close(); }
     }
 
     private static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)

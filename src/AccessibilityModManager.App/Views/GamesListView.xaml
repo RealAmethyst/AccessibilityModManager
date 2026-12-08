@@ -10,107 +10,23 @@
              AutomationProperties.Name="Mods">
 
     <Grid Margin="16,8,16,16">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="240"/>
-            <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Column="0" Grid.RowSpan="2"
-                BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"
-                BorderThickness="0,0,1,0"
-                Padding="0,0,12,0">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel KeyboardNavigation.DirectionalNavigation="Contained">
-                    <DockPanel LastChildFill="False" Margin="0,0,0,8">
-                        <TextBlock DockPanel.Dock="Left"
-                                   Text="Filters"
-                                   FontSize="16" FontWeight="SemiBold"
-                                   AutomationProperties.HeadingLevel="Level2"/>
-                        <Button DockPanel.Dock="Right"
-                                Content="Clear"
-                                Command="{Binding ClearFiltersCommand}"
-                                IsEnabled="{Binding HasAnyFilterSelected}"
-                                AutomationProperties.Name="Clear all filters"/>
-                    </DockPanel>
+        <!-- Opens the Filters dialog. Its name carries how many filters are in effect, so a
+             shortened list is never a surprise. -->
+        <Button Grid.Row="0"
+                Content="{Binding FiltersButtonName}"
+                Click="Filters_Click"
+                HorizontalAlignment="Left"
+                AutomationProperties.Name="{Binding FiltersButtonName}"
+                Margin="0,0,0,8"/>
 
-                    <!-- Shown, never spoken. This count fires on every refresh and every filter
-                         toggle, and alongside the two other counts a refresh produces it turned an
-                         ordinary refresh into three overlapping sentences. -->
-                    <TextBlock Text="{Binding MatchCountText}"
-                               TextWrapping="Wrap"
-                               Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
-                               Margin="0,0,0,8"/>
-
-                    <Expander Header="Tags"
-                              IsExpanded="True"
-                              AutomationProperties.Name="Tag filters">
-                        <controls:FlatItemsControl ItemsSource="{Binding TagFilters}"
-                                                   KeyboardNavigation.DirectionalNavigation="Contained"
-                                                   Margin="0,4,0,0">
-                            <controls:FlatItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <CheckBox IsChecked="{Binding IsSelected}"
-                                              Content="{Binding Label}"
-                                              AutomationProperties.Name="{Binding Label}"
-                                              Margin="0,2"/>
-                                </DataTemplate>
-                            </controls:FlatItemsControl.ItemTemplate>
-                        </controls:FlatItemsControl>
-                    </Expander>
-
-                    <Expander Header="Languages"
-                              IsExpanded="True"
-                              AutomationProperties.Name="Language filters"
-                              Margin="0,8,0,0">
-                        <controls:FlatItemsControl ItemsSource="{Binding LanguageFilters}"
-                                                   KeyboardNavigation.DirectionalNavigation="Contained"
-                                                   Margin="0,4,0,0">
-                            <controls:FlatItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <CheckBox IsChecked="{Binding IsSelected}"
-                                              Content="{Binding Label}"
-                                              AutomationProperties.Name="{Binding Label}"
-                                              Margin="0,2"/>
-                                </DataTemplate>
-                            </controls:FlatItemsControl.ItemTemplate>
-                        </controls:FlatItemsControl>
-                    </Expander>
-
-                    <Expander Header="Authors"
-                              IsExpanded="True"
-                              AutomationProperties.Name="Author filters"
-                              Margin="0,8,0,0">
-                        <StackPanel>
-                            <TextBlock Text="No authors loaded yet. Enable plugin authors on the Authors tab."
-                                       Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
-                                       TextWrapping="Wrap"
-                                       Margin="0,4,0,0"
-                                       Visibility="{Binding AuthorFilters.Count, Converter={StaticResource EmptyCountToVisConverter}}"/>
-                            <controls:FlatItemsControl ItemsSource="{Binding AuthorFilters}"
-                                                       KeyboardNavigation.DirectionalNavigation="Contained"
-                                                       Margin="0,4,0,0">
-                                <controls:FlatItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <CheckBox IsChecked="{Binding IsSelected}"
-                                                  Content="{Binding Label}"
-                                                  AutomationProperties.Name="{Binding Label}"
-                                                  Margin="0,2"/>
-                                    </DataTemplate>
-                                </controls:FlatItemsControl.ItemTemplate>
-                            </controls:FlatItemsControl>
-                        </StackPanel>
-                    </Expander>
-                </StackPanel>
-            </ScrollViewer>
-        </Border>
-
-        <ListView Grid.Row="0" Grid.Column="1"
+        <ListView Grid.Row="1"
                   x:Name="GamesList"
-                  Margin="12,0,0,0"
                   ItemsSource="{Binding Mods}"
                   AutomationProperties.Name="Mods"
                   HorizontalContentAlignment="Stretch"
@@ -168,7 +84,7 @@
                                 <Button Content="Browse for Folder"
                                         Command="{Binding DataContext.BrowseForGameCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}"
-                                        Visibility="{Binding IsDetected, Converter={StaticResource InvertBoolToVisConverter}}"
+                                        Visibility="{Binding CanBrowseForFolder, Converter={StaticResource BoolToVisConverter}}"
                                         AutomationProperties.Name="{Binding GameDisplayName, StringFormat='Browse for {0}'}"/>
                             </StackPanel>
                         </Grid>
@@ -178,11 +94,11 @@
         </ListView>
 
         <!-- Always shown; spoken only when the view model marks it worth interrupting for. -->
-        <TextBlock Grid.Row="1" Grid.Column="1"
+        <TextBlock Grid.Row="2"
                    Text="{Binding StatusMessage}"
                    controls:LiveRegion.Announcement="{Binding StatusAnnouncement}"
                    TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite"
-                   Margin="12,8,0,0"/>
+                   Margin="0,8,0,0"/>
     </Grid>
 </UserControl>

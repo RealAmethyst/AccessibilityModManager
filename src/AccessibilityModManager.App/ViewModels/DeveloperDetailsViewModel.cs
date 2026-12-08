@@ -25,8 +25,8 @@ public partial class DeveloperDetailsViewModel : ObservableObject
     private readonly Action _navigateBack;
     private readonly Action<GameInstall, Dictionary<string, PluginRepoIndex>, PluginEntry> _navigateToGameDetails;
     /// <summary>
-    /// Opens Game Details for a not-detected game that can install itself (declares a
-    /// game-installer dependency). Args: game definition, owning plugin id, scoped indexes.
+    /// Opens Game Details for a not-detected game. Args: game definition, owning plugin id,
+    /// scoped indexes.
     /// </summary>
     private readonly Action<GameDefinition, string, Dictionary<string, PluginRepoIndex>> _navigateToGameDetailsUninstalled;
 
@@ -265,23 +265,11 @@ public partial class DeveloperDetailsViewModel : ObservableObject
             return;
         }
 
-        // Not detected. If the game can install itself (declares a game-installer dependency),
-        // open Game Details in the not-installed state so the user can install the game + mod
-        // right here — the same flow the Games tab offers.
-        if (mod.HasGameInstaller)
-        {
-            var def = _pluginIndex.Games.FirstOrDefault(g => g.GameId == mod.GameId);
-            if (def != null)
-            {
-                _navigateToGameDetailsUninstalled(def, _plugin.Id, indexes);
-                return;
-            }
-        }
-
-        // Not detected and can't self-install — point them at the Games tab's Browse for Folder.
-        // The answer to a key they just pressed on a row, so it speaks.
-        StatusAnnouncement = StatusMessage =
-            $"Cannot open {mod.GameDisplayName} — game not detected. Open it from the Games tab to use Browse for Folder.";
+        // Not detected: open Game Details in the not-installed state, the same flow the Mods tab
+        // offers, so the mod can still be read about and, when the game can install itself,
+        // installed right here.
+        var def = _pluginIndex.Games.FirstOrDefault(g => g.GameId == mod.GameId);
+        if (def != null) _navigateToGameDetailsUninstalled(def, _plugin.Id, indexes);
     }
 
     [RelayCommand]
@@ -336,8 +324,7 @@ public partial class DeveloperModItemViewModel : ObservableObject
     public required string ModName { get; init; }
     public required string PluginId { get; init; }
     public required bool IsDetected { get; init; }
-    /// <summary>True when the game can install itself (declares a game-installer dependency),
-    /// so it's openable from the not-detected state.</summary>
+    /// <summary>True when the game can install itself (declares a game-installer dependency).</summary>
     public bool HasGameInstaller { get; init; }
     public string? InstalledVersion { get; init; }
     public bool HasUpdate { get; init; }

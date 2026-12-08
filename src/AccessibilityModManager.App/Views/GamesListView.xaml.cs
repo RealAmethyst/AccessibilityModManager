@@ -1,4 +1,6 @@
+using System.Windows;
 using System.Windows.Controls;
+using AccessibilityModManager.App.ViewModels;
 
 namespace AccessibilityModManager.App.Views;
 
@@ -21,4 +23,10 @@ public partial class GamesListView : UserControl
     /// exactly where they were.
     /// </summary>
     public void FocusList() => ListFocusHelper.FocusFirstItem(GamesList);
+
+    private void Filters_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not GamesListViewModel vm) return;
+        new FiltersDialog(vm) { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
 }

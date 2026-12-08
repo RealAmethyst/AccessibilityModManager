@@ -210,6 +210,27 @@ public sealed class PatreonDownloadServerTests
         Assert.Same(gated, Mod(null, gated).NewestRelease("stable"));
     }
 
+    [Theory]
+    [InlineData("123", "Install this game through Steam to install the mod.")]
+    [InlineData(null, "Choose the game's installation folder first.")]
+    public void An_undetected_steam_game_is_installed_through_steam_not_by_folder(string? steamAppId, string reason)
+    {
+        var game = new GameDefinition { GameId = "game", DisplayName = "Game", SteamAppId = steamAppId };
+        var release = new ModRelease
+        {
+            GameId = "game", PluginId = "author", Version = "1.0", Channel = "stable", TargetPlatform = "proton",
+            Sha256 = new string('a', 64), PackageUrl = new Uri("https://example.org/mod.zip")
+        };
+        var author = new LinuxAuthorEntry(CatalogSource.FromUserSource(new UserPluginSource
+        {
+            PluginId = "author", IndexUrl = "https://example.org/index.json"
+        }), null);
+        var mod = new LinuxModEntry(author, game, [release], null, null, null, null, null);
+
+        Assert.Equal(steamAppId is not null, mod.IsSteamGame);
+        Assert.Equal(reason, mod.InstallUnavailableReason(release));
+    }
+
     private static PatreonAccount Account(string[]? scopes) => new()
     {
         AccessToken = "access-token", RefreshToken = "refresh-token",
