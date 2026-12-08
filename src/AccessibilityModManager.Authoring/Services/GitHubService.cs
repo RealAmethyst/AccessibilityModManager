@@ -5,6 +5,9 @@ namespace AccessibilityModManager.AuthorTool.Services;
 
 public sealed record GitHubRepo(string NameWithOwner, string Description, string Url);
 public sealed record GitHubRelease(string TagName, string Name, bool IsDraft, bool IsPrerelease);
+public sealed record GitHubRepositoryInfo(long Id, long OwnerId, string FullName, bool IsPrivate);
+public sealed record GitHubReleaseAssetInfo(long Id, string Name, long Size, string State, string? Sha256);
+public sealed record GitHubReleaseDetails(long Id, string TagName, bool IsDraft, IReadOnlyList<GitHubReleaseAssetInfo> Assets);
 
 public interface IGitHubService
 {
@@ -14,6 +17,12 @@ public interface IGitHubService
     Task<bool> IsAuthenticatedAsync(CancellationToken ct = default);
     Task<List<GitHubRepo>> ListReposAsync(int limit = 100, CancellationToken ct = default);
     Task<bool?> IsRepoPrivateAsync(string nameWithOwner, CancellationToken ct = default);
+    /// <summary>The repository's ids and visibility, or null when it does not exist or is not visible to this account.</summary>
+    Task<GitHubRepositoryInfo?> GetRepositoryInfoAsync(string nameWithOwner, CancellationToken ct = default) =>
+        throw new NotSupportedException("Repository details are unavailable.");
+    /// <summary>The release with that tag, drafts included, or null when there is none.</summary>
+    Task<GitHubReleaseDetails?> GetReleaseByTagAsync(string repo, string tagName, CancellationToken ct = default) =>
+        throw new NotSupportedException("Release details are unavailable.");
     Task<List<GitHubRelease>> ListReleasesAsync(string repo, int limit = 30, CancellationToken ct = default);
     Task<ProcessResult> CreateReleaseAsync(
         string repo,
@@ -211,6 +220,109 @@ public sealed class GitHubService : IGitHubService
             return null;
         }
     }
+
+    public async Task<GitHubRepositoryInfo?> GetRepositoryInfoAsync(string nameWithOwner, CancellationToken ct = default)
+    {
+        var result = await ProcessRunner.RunAsync("gh", new[] { "api", $"repos/{nameWithOwner}" }, ct: ct);
+        if (IsNotFound(result)) return null;
+        if (!result.Success)
+            throw new InvalidOperationException($"gh api repos/{nameWithOwner} failed: {result.Combined}");
+        return ParseRepository(result.Stdout, nameWithOwner);
+    }
+
+    /// <summary>
+    /// Only <c>visibility: "private"</c> counts as private. A GitHub Enterprise <c>internal</c>
+    /// repository also reports <c>private: true</c> but is readable across the enterprise, so the
+    /// boolean is used only when GitHub sends no visibility.
+    /// </summary>
+    internal static GitHubRepositoryInfo ParseRepository(string json, string fallbackName)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        var isPrivate = root.TryGetProperty("visibility", out var visibility) && visibility.ValueKind == JsonValueKind.String
+            ? string.Equals(visibility.GetString(), "private", StringComparison.Ordinal)
+            : root.TryGetProperty("private", out var flag) && flag.ValueKind == JsonValueKind.True;
+        var fullName = Text(root, "full_name");
+        return new GitHubRepositoryInfo(
+            root.GetProperty("id").GetInt64(),
+            root.GetProperty("owner").GetProperty("id").GetInt64(),
+            fullName.Length > 0 ? fullName : fallbackName,
+            isPrivate);
+    }
+
+    /// <summary>
+    /// Finds the release with this tag, drafts included. The tag endpoint answers only for
+    /// published releases, so on a miss the release list is searched as well: it includes drafts
+    /// for accounts that can push, and an interrupted <c>gh release create</c> leaves one behind.
+    /// Reports each asset's id, upload state and, when GitHub supplies it, its SHA-256 digest.
+    /// </summary>
+    public async Task<GitHubReleaseDetails?> GetReleaseByTagAsync(string repo, string tagName, CancellationToken ct = default)
+    {
+        var endpoint = $"repos/{repo}/releases/tags/{Uri.EscapeDataString(tagName)}";
+        var result = await ProcessRunner.RunAsync("gh", new[] { "api", endpoint }, ct: ct);
+        if (!IsNotFound(result))
+        {
+            if (!result.Success)
+                throw new InvalidOperationException($"gh api {endpoint} failed: {result.Combined}");
+            using var document = JsonDocument.Parse(result.Stdout);
+            return ParseRelease(document.RootElement);
+        }
+
+        const int perPage = 100;
+        const int maxPages = 10;
+        for (var page = 1; page <= maxPages; page++)
+        {
+            var listing = $"repos/{repo}/releases?per_page={perPage}&page={page}";
+            var list = await ProcessRunner.RunAsync("gh", new[] { "api", listing }, ct: ct);
+            if (!list.Success)
+                throw new InvalidOperationException($"gh api {listing} failed: {list.Combined}");
+            var (found, count) = FindRelease(list.Stdout, tagName);
+            if (found is not null) return found;
+            if (count < perPage) return null;
+        }
+        throw new InvalidOperationException($"{repo} has too many releases to search for {tagName}.");
+    }
+
+    /// <summary>The release with this tag in one page of the release list, preferring a published one.</summary>
+    internal static (GitHubReleaseDetails? Release, int Count) FindRelease(string json, string tagName)
+    {
+        using var document = JsonDocument.Parse(json);
+        var matches = document.RootElement.EnumerateArray()
+            .Where(release => Text(release, "tag_name") == tagName)
+            .Select(ParseRelease)
+            .OrderBy(release => release.IsDraft)
+            .ToList();
+        return (matches.FirstOrDefault(), document.RootElement.GetArrayLength());
+    }
+
+    internal static GitHubReleaseDetails ParseRelease(JsonElement root)
+    {
+        var assets = new List<GitHubReleaseAssetInfo>();
+        if (root.TryGetProperty("assets", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var asset in list.EnumerateArray())
+            {
+                var digest = Text(asset, "digest");
+                assets.Add(new GitHubReleaseAssetInfo(
+                    asset.GetProperty("id").GetInt64(),
+                    Text(asset, "name"),
+                    asset.GetProperty("size").GetInt64(),
+                    Text(asset, "state"),
+                    digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
+                        ? digest["sha256:".Length..].ToLowerInvariant()
+                        : null));
+            }
+        }
+
+        return new GitHubReleaseDetails(
+            root.GetProperty("id").GetInt64(),
+            Text(root, "tag_name"),
+            root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True,
+            assets);
+    }
+
+    private static bool IsNotFound(ProcessResult result) =>
+        !result.Success && result.Combined.Contains("HTTP 404", StringComparison.Ordinal);
 
     public async Task<List<GitHubRelease>> ListReleasesAsync(string repo, int limit = 30, CancellationToken ct = default)
     {

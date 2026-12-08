@@ -6,7 +6,10 @@ namespace AccessibilityModManager.Authoring.Workflows;
 public enum ReleaseAssetDestination
 {
     GitHub,
-    PatreonPost
+    PatreonPost,
+
+    /// <summary>A patron build in the author's private GitHub repository, served through the patron builds service.</summary>
+    GitHubPrivate
 }
 
 public sealed record CompleteReleasePublishRequest(
@@ -14,12 +17,17 @@ public sealed record CompleteReleasePublishRequest(
     PublishDestination IndexDestination,
     string IndexCommitMessage,
     bool DryRun,
-    ReleaseAssetDestination AssetDestination = ReleaseAssetDestination.GitHub);
+    ReleaseAssetDestination AssetDestination = ReleaseAssetDestination.GitHub,
+    string? LinuxZipPath = null);
 
 public sealed record CompleteReleasePublishPreview(
     ReleasePublishPreview Release,
     IndexPublishPreview Index,
-    PluginRepoIndex Candidate);
+    PluginRepoIndex Candidate)
+{
+    /// <summary>For a patron build: repository, tag, asset names and audience.</summary>
+    public PatronReleasePlan? Patron { get; init; }
+}
 
 public sealed record CompleteReleasePublishResult(
     ModRelease Release,
@@ -49,11 +57,15 @@ public sealed class CompleteReleasePublishWorkflow(
     CatalogWorkflow catalog,
     IReleaseWorkflow releases,
     IIndexWorkflow indexes,
-    IPublishedAssetProbe? publishedAssets = null) : ICompleteReleasePublishWorkflow
+    IPublishedAssetProbe? publishedAssets = null,
+    PatronReleasePublisher? patronReleases = null) : ICompleteReleasePublishWorkflow
 {
     private sealed record AssetPreview(
         ReleasePublishPreview Preview,
-        ModRelease Release);
+        ModRelease Release)
+    {
+        public PatronReleasePlan? Patron { get; init; }
+    }
 
     private sealed record AssetPublication(
         ModRelease Release,
@@ -113,7 +125,7 @@ public sealed class CompleteReleasePublishWorkflow(
             var preview = new CompleteReleasePublishPreview(
                 asset.Value.Preview,
                 indexPreview.Value,
-                candidate);
+                candidate) { Patron = asset.Value.Patron };
             return new WorkflowResult<CompleteReleasePublishPreview>(
                 "completeReleasePreviewed",
                 preview,
@@ -182,6 +194,9 @@ public sealed class CompleteReleasePublishWorkflow(
                 return ForwardFailure<PluginRepoIndex, CompleteReleasePublishResult>(reconciled, phases);
             phases.Add("catalogReconciled");
 
+            if (normalized.AssetDestination == ReleaseAssetDestination.GitHubPrivate)
+                return await PublishPatronReleaseAsync(normalized, reconciled.Value, phases, ct);
+
             var preparedResult = await PreparePackageAsync(normalized, ct);
             if (preparedResult.ErrorKind != WorkflowErrorKind.None || preparedResult.Value is null)
                 return ForwardFailure<PreparedRelease, CompleteReleasePublishResult>(preparedResult, phases);
@@ -232,72 +247,16 @@ public sealed class CompleteReleasePublishWorkflow(
                 phases.Add("publicAssetVerified");
             }
 
-            var candidate = StampGeneratedAt(catalog.AddRelease(
+            return await RecordAndPublishCatalogAsync(
+                normalized,
                 reconciled.Value,
-                normalized.Release.GameId,
-                asset.Release));
-            phases.Add("releaseRecorded");
-
-            var validation = indexes.Validate(candidate);
-            if (validation.PublishBlockers.Count > 0)
-            {
-                return new WorkflowResult<CompleteReleasePublishResult>(
-                    "indexValidationFailed",
-                    null,
-                    new[] { "The package destination is ready, but the updated catalog is invalid." }
-                        .Concat(validation.PublishBlockers)
-                        .ToArray(),
-                    WorkflowErrorKind.Validation,
-                    phases.ToArray());
-            }
-            phases.Add("indexValidated");
-
-            var saved = await indexes.SaveAsync(
-                normalized.Release.ProjectPath,
-                candidate,
-                dryRun: false,
-                ct);
-            if (saved.ErrorKind != WorkflowErrorKind.None)
-                return ForwardFailure<string, CompleteReleasePublishResult>(saved, phases);
-            phases.Add("indexSaved");
-
-            var publishedIndex = await indexes.PublishAsync(
-                new IndexPublishRequest(
-                    normalized.Release.ProjectPath,
-                    candidate,
-                    normalized.IndexDestination,
-                    normalized.IndexCommitMessage,
-                    DryRun: false,
-                    PreserveExistingReleaseIdentities: true),
-                confirmed: true,
-                ct);
-
-            if (publishedIndex.ErrorKind != WorkflowErrorKind.None || publishedIndex.Value is null)
-            {
-                AddIndexPhases(phases, publishedIndex.CompletedPhases);
-                return ForwardFailure<IndexPublishResult, CompleteReleasePublishResult>(publishedIndex, phases);
-            }
-
-            AddIndexPhases(phases, publishedIndex.Value.CompletedPhases);
-
-            EnsureExactOrder(phases, normalized.AssetDestination, asset);
-
-            var result = new CompleteReleasePublishResult(
                 asset.Release,
-                publishedIndex.Value.PublishedSha256,
-                publishedIndex.Value.DestinationDescription,
-                phases.ToArray());
-            return new WorkflowResult<CompleteReleasePublishResult>(
-                "completeReleasePublished",
-                result,
-                new[]
-                {
-                    $"Published release {asset.Release.Version} ({asset.Release.Channel}) and verified the live catalog.",
-                    normalized.AssetDestination == ReleaseAssetDestination.PatreonPost
-                        ? "The Patreon attachment was not remotely verified. The post must contain the exact local ZIP whose hash was recorded."
-                        : "The public GitHub asset matches the validated package hash."
-                },
-                completedPhases: result.CompletedPhases);
+                phases,
+                ExpectedAssetPhases(normalized.AssetDestination, asset.VerifyPublicBeforeCatalog),
+                normalized.AssetDestination == ReleaseAssetDestination.PatreonPost
+                    ? "The Patreon attachment was not remotely verified. The post must contain the exact local ZIP whose hash was recorded."
+                    : "The public GitHub asset matches the validated package hash.",
+                ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -315,10 +274,165 @@ public sealed class CompleteReleasePublishWorkflow(
         }
     }
 
+    /// <summary>
+    /// A patron build: validate locally, confirm the game's patron access and a private connected
+    /// repository, validate the catalog with the gate it will carry, and only then upload to the
+    /// private repository and register the upload. Never falls back to a public upload.
+    /// </summary>
+    private async Task<WorkflowResult<CompleteReleasePublishResult>> PublishPatronReleaseAsync(
+        CompleteReleasePublishRequest request,
+        PluginRepoIndex reconciled,
+        List<string> phases,
+        CancellationToken ct)
+    {
+        if (patronReleases is null)
+            return Failure<CompleteReleasePublishResult>(WorkflowErrorKind.Validation, "patronBuildsUnavailable",
+                "Patron builds are not available in this build of the CLI.", phases);
+
+        var stagedResult = await patronReleases.StageAsync(request.Release, request.LinuxZipPath, ct);
+        if (stagedResult.ErrorKind != WorkflowErrorKind.None || stagedResult.Value is null)
+            return ForwardFailure<PatronStagedPackages, CompleteReleasePublishResult>(stagedResult, phases);
+        await using var staged = stagedResult.Value;
+        phases.Add("packageValidated");
+
+        var planResult = await patronReleases.PlanAsync(request.Release, staged, forPublication: true, ct);
+        if (planResult.ErrorKind != WorkflowErrorKind.None || planResult.Value is null)
+            return ForwardFailure<PatronReleasePlan, CompleteReleasePublishResult>(planResult, phases);
+        var plan = planResult.Value;
+        phases.Add("patronAccessConfirmed");
+
+        // Refuse known catalog defects before uploading anything.
+        var placeholder = patronReleases.PlaceholderServerUrl;
+        var prospective = PatronReleasePublisher.BuildRelease(request.Release, staged, plan.CampaignId,
+            plan.Audience.Select(tier => tier.Id).ToArray(), placeholder, staged.Linux is null ? null : placeholder);
+        var preflight = PreflightPatronRelease(prospective, reconciled, request.Release.GameId);
+        if (preflight is not null)
+            return new WorkflowResult<CompleteReleasePublishResult>("indexValidationFailed", null,
+                new[] { "The complete catalog would not be publishable; nothing was uploaded." }.Concat(preflight).ToArray(),
+                WorkflowErrorKind.Validation, phases.ToArray());
+        var destinationPreview = await indexes.PreviewPublishAsync(new IndexPublishRequest(
+            request.Release.ProjectPath, StampGeneratedAt(catalog.AddRelease(reconciled, request.Release.GameId, prospective)),
+            request.IndexDestination, request.IndexCommitMessage, DryRun: true, PreserveExistingReleaseIdentities: true), ct);
+        if (destinationPreview.ErrorKind != WorkflowErrorKind.None || destinationPreview.Value is null)
+            return ForwardFailure<IndexPublishPreview, CompleteReleasePublishResult>(destinationPreview, phases);
+
+        var uploaded = await patronReleases.UploadAsync(request.Release, plan, staged, ct);
+        if (uploaded.ErrorKind != WorkflowErrorKind.None || uploaded.Value is null)
+            return ForwardFailure<IReadOnlyList<(PatronAssetPlan Plan, long AssetId)>, CompleteReleasePublishResult>(uploaded, phases);
+        phases.Add("privateAssetUploaded");
+
+        var registered = await patronReleases.RegisterAsync(request.Release, plan, uploaded.Value, ct);
+        if (registered.ErrorKind != WorkflowErrorKind.None || registered.Value is null)
+            return ForwardFailure<IReadOnlyList<PatronRegisteredAsset>, CompleteReleasePublishResult>(registered, phases);
+        phases.Add("patronAssetRegistered");
+
+        var primary = registered.Value.Single(asset => !asset.IsLinuxPackage);
+        var linux = registered.Value.SingleOrDefault(asset => asset.IsLinuxPackage);
+        var release = PatronReleasePublisher.BuildRelease(request.Release, staged, primary.CampaignId, primary.TierIds,
+            primary.ServerUrl, linux?.ServerUrl);
+        return await RecordAndPublishCatalogAsync(request, reconciled, release, phases,
+            ["packageValidated", "patronAccessConfirmed", "privateAssetUploaded", "patronAssetRegistered"],
+            $"The package is in {plan.Repository}, tag {plan.Tag}, and patrons of {PatronBuildsWorkflow.DescribeTiers(plan.Audience)} can download it through the patron builds service.",
+            ct);
+    }
+
+    private IReadOnlyList<string>? PreflightPatronRelease(ModRelease prospective, PluginRepoIndex reconciled, string gameId)
+    {
+        try
+        {
+            ReleasePackages.Validate(prospective);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return [ex.Message];
+        }
+        var validation = indexes.Validate(StampGeneratedAt(catalog.AddRelease(reconciled, gameId, prospective)));
+        return validation.PublishBlockers.Count > 0 ? validation.PublishBlockers : null;
+    }
+
+    /// <summary>Records the release in the catalog, saves it, publishes it and checks the phase order.</summary>
+    private async Task<WorkflowResult<CompleteReleasePublishResult>> RecordAndPublishCatalogAsync(
+        CompleteReleasePublishRequest normalized,
+        PluginRepoIndex reconciled,
+        ModRelease release,
+        List<string> phases,
+        IReadOnlyList<string> assetPhases,
+        string assetMessage,
+        CancellationToken ct)
+    {
+        var candidate = StampGeneratedAt(catalog.AddRelease(
+            reconciled,
+            normalized.Release.GameId,
+            release));
+        phases.Add("releaseRecorded");
+
+        var validation = indexes.Validate(candidate);
+        if (validation.PublishBlockers.Count > 0)
+        {
+            return new WorkflowResult<CompleteReleasePublishResult>(
+                "indexValidationFailed",
+                null,
+                new[] { "The package destination is ready, but the updated catalog is invalid." }
+                    .Concat(validation.PublishBlockers)
+                    .ToArray(),
+                WorkflowErrorKind.Validation,
+                phases.ToArray());
+        }
+        phases.Add("indexValidated");
+
+        var saved = await indexes.SaveAsync(
+            normalized.Release.ProjectPath,
+            candidate,
+            dryRun: false,
+            ct);
+        if (saved.ErrorKind != WorkflowErrorKind.None)
+            return ForwardFailure<string, CompleteReleasePublishResult>(saved, phases);
+        phases.Add("indexSaved");
+
+        var publishedIndex = await indexes.PublishAsync(
+            new IndexPublishRequest(
+                normalized.Release.ProjectPath,
+                candidate,
+                normalized.IndexDestination,
+                normalized.IndexCommitMessage,
+                DryRun: false,
+                PreserveExistingReleaseIdentities: true),
+            confirmed: true,
+            ct);
+
+        if (publishedIndex.ErrorKind != WorkflowErrorKind.None || publishedIndex.Value is null)
+        {
+            AddIndexPhases(phases, publishedIndex.CompletedPhases);
+            return ForwardFailure<IndexPublishResult, CompleteReleasePublishResult>(publishedIndex, phases);
+        }
+
+        AddIndexPhases(phases, publishedIndex.Value.CompletedPhases);
+
+        EnsureExactOrder(phases, assetPhases);
+
+        var result = new CompleteReleasePublishResult(
+            release,
+            publishedIndex.Value.PublishedSha256,
+            publishedIndex.Value.DestinationDescription,
+            phases.ToArray());
+        return new WorkflowResult<CompleteReleasePublishResult>(
+            "completeReleasePublished",
+            result,
+            new[]
+            {
+                $"Published release {release.Version} ({release.Channel}) and verified the live catalog.",
+                assetMessage
+            },
+            completedPhases: result.CompletedPhases);
+    }
+
     private async Task<WorkflowResult<AssetPreview>> PreviewAssetAsync(
         CompleteReleasePublishRequest request,
         CancellationToken ct)
     {
+        if (request.AssetDestination == ReleaseAssetDestination.GitHubPrivate)
+            return await PreviewPatronAssetAsync(request, ct);
+
         if (request.AssetDestination == ReleaseAssetDestination.GitHub)
         {
             var preview = await releases.PreviewAsync(request.Release, ct);
@@ -351,6 +465,48 @@ public sealed class CompleteReleasePublishWorkflow(
             DestinationDescription = $"Patreon post {request.Release.Patreon.PostId}, attachment {attachment.Value.FileName}"
         };
         return Success("releaseDestinationPreviewed", new AssetPreview(patreonPreview, patreonRelease), attachment.Messages);
+    }
+
+    private async Task<WorkflowResult<AssetPreview>> PreviewPatronAssetAsync(
+        CompleteReleasePublishRequest request,
+        CancellationToken ct)
+    {
+        if (patronReleases is null)
+            return Failure<AssetPreview>(WorkflowErrorKind.Validation, "patronBuildsUnavailable",
+                "Patron builds are not available in this build of the CLI.", []);
+        var stagedResult = await patronReleases.StageAsync(request.Release, request.LinuxZipPath, ct);
+        if (stagedResult.ErrorKind != WorkflowErrorKind.None || stagedResult.Value is null)
+            return ForwardFailure<PatronStagedPackages, AssetPreview>(stagedResult);
+        await using var staged = stagedResult.Value;
+        var plan = await patronReleases.PlanAsync(request.Release, staged, forPublication: false, ct);
+        if (plan.ErrorKind != WorkflowErrorKind.None || plan.Value is null)
+            return ForwardFailure<PatronReleasePlan, AssetPreview>(plan);
+
+        var placeholder = patronReleases.PlaceholderServerUrl;
+        var release = PatronReleasePublisher.BuildRelease(request.Release, staged, plan.Value.CampaignId,
+            plan.Value.Audience.Select(tier => tier.Id).ToArray(), placeholder, staged.Linux is null ? null : placeholder);
+        try
+        {
+            ReleasePackages.Validate(release);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Failure<AssetPreview>(WorkflowErrorKind.Validation, "linuxPackageInvalid", ex.Message, []);
+        }
+        var preview = new ReleasePublishPreview(
+            plan.Value.Repository,
+            plan.Value.Tag,
+            staged.Primary.Preview.AssetFileName,
+            staged.Primary.Sha256,
+            plan.Value.CreatesRelease,
+            ReplacesAsset: false)
+        {
+            TargetPlatform = staged.Primary.Preview.TargetPlatform,
+            Destination = ReleaseAssetDestination.GitHubPrivate,
+            DestinationDescription = plan.Value.Describe()
+        };
+        return Success("releaseDestinationPreviewed", new AssetPreview(preview, release) { Patron = plan.Value },
+            plan.Messages.Append("Dry run: nothing was uploaded or registered, and the catalog's server address is assigned at registration.").ToArray());
     }
 
     private Task<WorkflowResult<PreparedRelease>> PreparePackageAsync(
@@ -471,6 +627,12 @@ public sealed class CompleteReleasePublishWorkflow(
             throw new InvalidOperationException("Patreon-gated bytes cannot be published on a public GitHub release.");
         if (request.AssetDestination == ReleaseAssetDestination.PatreonPost && request.Release.Patreon is null)
             throw new InvalidOperationException("A Patreon-post destination requires Patreon gate metadata.");
+        if (request.AssetDestination == ReleaseAssetDestination.GitHubPrivate && request.Release.Patreon is not null)
+            throw new InvalidOperationException("A patron build's gate comes from the patron builds service; do not supply Patreon gate metadata.");
+        if (request.AssetDestination == ReleaseAssetDestination.GitHubPrivate && request.Release.AssetFileName is not null)
+            throw new InvalidOperationException("Patron builds use a fixed asset name per game, version, channel and platform; do not set an asset name.");
+        if (request.AssetDestination != ReleaseAssetDestination.GitHubPrivate && request.LinuxZipPath is not null)
+            throw new InvalidOperationException("A separate Linux package is supported only for patron builds in a private repository.");
 
         return request with
         {
@@ -487,6 +649,7 @@ public sealed class CompleteReleasePublishWorkflow(
                 Notes = NullIfBlank(request.Release.Notes),
                 ChangelogUrl = NullIfBlank(request.Release.ChangelogUrl)
             },
+            LinuxZipPath = request.LinuxZipPath is null ? null : Path.GetFullPath(request.LinuxZipPath),
             IndexCommitMessage = string.IsNullOrWhiteSpace(request.IndexCommitMessage)
                 ? "Update accessibility mod index"
                 : request.IndexCommitMessage.Trim()
@@ -605,20 +768,24 @@ public sealed class CompleteReleasePublishWorkflow(
             phases.Add("directorySubmitted");
     }
 
-    private static void EnsureExactOrder(
-        IReadOnlyList<string> phases,
-        ReleaseAssetDestination destination,
-        AssetPublication asset)
+    private static IReadOnlyList<string> ExpectedAssetPhases(ReleaseAssetDestination destination, bool verifyPublic)
     {
-        var expected = new List<string>
+        var phases = new List<string>
         {
-            "projectLocked",
-            "catalogReconciled",
             "packageValidated",
             destination == ReleaseAssetDestination.PatreonPost ? "patreonMetadataRecorded" : "assetUploaded"
         };
-        if (asset.VerifyPublicBeforeCatalog)
-            expected.Add("publicAssetVerified");
+        if (verifyPublic)
+            phases.Add("publicAssetVerified");
+        return phases;
+    }
+
+    private static void EnsureExactOrder(
+        IReadOnlyList<string> phases,
+        IReadOnlyList<string> assetPhases)
+    {
+        var expected = new List<string> { "projectLocked", "catalogReconciled" };
+        expected.AddRange(assetPhases);
         expected.AddRange(
         [
             "releaseRecorded",

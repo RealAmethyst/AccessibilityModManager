@@ -19,7 +19,12 @@ public sealed record CliServiceOverrides(
     ICompleteReleasePublishWorkflow? CompleteReleasePublishWorkflow = null,
     IPatreonAuthorSession? PatreonAuthorSession = null,
     IPatreonWorkflow? PatreonWorkflow = null,
-    HttpClient? HttpClient = null);
+    HttpClient? HttpClient = null,
+    IPatronSignInStore? PatronSignInStore = null,
+    ICatalogAddressResolver? CatalogAddressResolver = null,
+    IUrlOpener? UrlOpener = null,
+    IPatronBuildsWorkflow? PatronBuildsWorkflow = null,
+    Uri? PatronServiceAddress = null);
 
 public static class CliServices
 {
@@ -135,6 +140,28 @@ public static class CliServices
             services.AddSingleton<PatreonWorkflow>();
             services.AddSingleton<IPatreonWorkflow>(sp => sp.GetRequiredService<PatreonWorkflow>());
         }
+
+        services.AddSingleton(sp => new PatronBuildsClient(
+            sp.GetRequiredService<HttpClient>(),
+            overrides.PatronServiceAddress is { } address ? () => address : PatronServerEndpoint.FromEnvironment));
+        services.AddSingleton(sp => new GitHubDeviceFlowClient(sp.GetRequiredService<HttpClient>()));
+        if (overrides.PatronSignInStore is not null)
+            services.AddSingleton(overrides.PatronSignInStore);
+        else
+            services.AddSingleton<IPatronSignInStore, PatronSignInStore>();
+        if (overrides.CatalogAddressResolver is not null)
+            services.AddSingleton(overrides.CatalogAddressResolver);
+        else
+            services.AddSingleton<ICatalogAddressResolver, GitHubCatalogAddressResolver>();
+        if (overrides.UrlOpener is not null)
+            services.AddSingleton(overrides.UrlOpener);
+        else
+            services.AddSingleton<IUrlOpener, BrowserUrlOpener>();
+        services.AddSingleton<PatronReleasePublisher>();
+        if (overrides.PatronBuildsWorkflow is not null)
+            services.AddSingleton(overrides.PatronBuildsWorkflow);
+        else
+            services.AddSingleton<IPatronBuildsWorkflow, PatronBuildsWorkflow>();
 
         services.AddSingleton<AuthoringWorkflowFacade>();
 

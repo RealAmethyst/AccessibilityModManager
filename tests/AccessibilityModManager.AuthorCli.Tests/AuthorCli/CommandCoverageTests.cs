@@ -11,7 +11,7 @@ public sealed class CommandCoverageTests
         {
             ["project"] = ["create", "init", "recent", "open", "clone", "pull", "repos", "status"],
             ["author"] = ["show", "set"],
-            ["game"] = ["repo", "list", "show", "add", "update", "remove"],
+            ["game"] = ["repo", "patron-access", "list", "show", "add", "update", "remove"],
             ["dependency"] = ["list", "show", "set", "remove", "presets", "apply-preset"],
             ["script"] = ["show", "set", "clear"],
             ["package"] = ["build", "validate", "hash"],
@@ -20,6 +20,7 @@ public sealed class CommandCoverageTests
             ["github"] = ["status", "repos", "releases"],
             ["directory"] = ["submit"],
             ["patreon"] = ["status", "login", "logout", "tiers", "post", "post validate"],
+            ["patron-builds"] = ["status", "login", "logout", "verify-catalog", "connect"],
         };
 
     [Fact]
@@ -28,7 +29,7 @@ public sealed class CommandCoverageTests
         string[] required =
         [
             "project", "author", "game", "dependency", "script", "package", "release",
-            "index", "github", "patreon", "directory"
+            "index", "github", "patreon", "patron-builds", "directory"
         ];
 
         Assert.Equal(required, CommandCatalog.TopLevelNames);

@@ -404,6 +404,35 @@ public sealed class AuthorConfigService
         return project.GameSourceRepos.TryGetValue(gameId, out var repo) ? repo : null;
     }
 
+    public string? GetGamePatronRepo(string projectPath, string gameId)
+    {
+        var project = GetRecent(projectPath);
+        return project != null && project.GamePatronRepos.TryGetValue(gameId, out var repo) ? repo : null;
+    }
+
+    public void SetGamePatronRepo(string projectPath, string gameId, string repository)
+    {
+        RecordRecent(projectPath);
+        var config = Load();
+        var project = config.RecentProjects.First(p =>
+            string.Equals(p.Path, projectPath, StringComparison.OrdinalIgnoreCase));
+        project.GamePatronRepos[gameId] = repository;
+        Save(config);
+    }
+
+    public PendingPatronProof? GetPendingPatronProof(string projectPath) => GetRecent(projectPath)?.PendingPatronProof;
+
+    public void SetPendingPatronProof(string projectPath, PendingPatronProof? proof)
+    {
+        if (proof is not null) RecordRecent(projectPath);
+        var config = Load();
+        var project = config.RecentProjects.FirstOrDefault(p =>
+            string.Equals(p.Path, projectPath, StringComparison.OrdinalIgnoreCase));
+        if (project == null) return;
+        project.PendingPatronProof = proof;
+        Save(config);
+    }
+
     public ServerUploadConfig? GetServerUploadConfig() => Load().ServerUpload;
 
     public void SaveServerUploadConfig(ServerUploadConfig? config)

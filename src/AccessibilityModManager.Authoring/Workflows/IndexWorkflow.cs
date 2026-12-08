@@ -16,7 +16,8 @@ public sealed record IndexPublishRequest(
     PublishDestination Destination,
     string CommitMessage,
     bool DryRun,
-    bool PreserveExistingReleaseIdentities = false);
+    bool PreserveExistingReleaseIdentities = false,
+    IReadOnlyDictionary<string, string>? AdditionalTopLevelFields = null);
 
 public sealed record IndexPublishPreview(
     string PluginId,
@@ -209,6 +210,13 @@ public sealed class IndexWorkflow : IIndexWorkflow
 
         var projectPath = Path.GetFullPath(request.ProjectPath);
         var changes = DescribeChanges(projectPath, request.Candidate);
+        if (request.AdditionalTopLevelFields is { Count: > 0 } additional)
+        {
+            changes = changes
+                .Where(change => !change.StartsWith("No in-memory difference", StringComparison.Ordinal))
+                .Concat(additional.Keys.Select(name => $"Sets top-level field {name}."))
+                .ToArray();
+        }
 
 
         var (target, error) = await _gitHubPublisher.ResolveTargetAsync(projectPath, ct);
@@ -269,7 +277,7 @@ public sealed class IndexWorkflow : IIndexWorkflow
                 "indexPublishDryRun",
                 new IndexPublishResult(
                     request.Candidate.PluginId,
-                    Convert.ToHexStringLower(SHA256.HashData(SerializeBytes(request.Candidate))),
+                    Convert.ToHexStringLower(SHA256.HashData(SerializeBytes(request.Candidate, request.AdditionalTopLevelFields))),
                     previewResult.Value.DestinationDescription,
                     Array.Empty<string>()),
                 "Dry run completed; nothing was committed, uploaded, or changed.");
@@ -296,7 +304,7 @@ public sealed class IndexWorkflow : IIndexWorkflow
             return Failure<IndexPublishResult>(WorkflowErrorKind.Validation, "githubTargetInvalid", targetError ?? "Couldn't resolve the GitHub target.");
 
         var registry = new RegistryVerifiedSource(_registryChecker);
-        var candidate = SerializeBytes(request.Candidate);
+        var candidate = SerializeBytes(request.Candidate, request.AdditionalTopLevelFields);
         var result = await _gitHubPublisher.PublishAsync(
             target,
             candidate,
@@ -489,6 +497,25 @@ public sealed class IndexWorkflow : IIndexWorkflow
 
     private static byte[] SerializeBytes(PluginRepoIndex candidate) =>
         Encoding.UTF8.GetBytes(SerializeText(candidate, trailingNewline: true));
+
+    /// <summary>
+    /// The catalog with extra top-level string fields the model does not carry, such as a proof
+    /// code a service reads from the published file. Managers ignore unknown members. A field may
+    /// not shadow a catalog property.
+    /// </summary>
+    internal static byte[] SerializeBytes(PluginRepoIndex candidate, IReadOnlyDictionary<string, string>? additional)
+    {
+        if (additional is not { Count: > 0 }) return SerializeBytes(candidate);
+        var node = JsonSerializer.SerializeToNode(candidate, JsonOptions)!.AsObject();
+        foreach (var (name, value) in additional)
+        {
+            if (string.IsNullOrWhiteSpace(name) || !name.All(char.IsAsciiLetterOrDigit) ||
+                node.Any(existing => string.Equals(existing.Key, name, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"'{name}' cannot be added to the catalog.", nameof(additional));
+            node[name] = value;
+        }
+        return Encoding.UTF8.GetBytes(node.ToJsonString(JsonOptions) + Environment.NewLine);
+    }
 
     private static string SerializeText(PluginRepoIndex candidate, bool trailingNewline)
     {

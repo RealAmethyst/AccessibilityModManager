@@ -190,14 +190,19 @@ public static class ReleaseCommands
         publish.Options.Add(indexMessage);
         var assetDestination = new Option<string?>("--asset-destination")
         {
-            Description = "Package destination: github (default) or patreon-post."
+            Description = "Package destination: github (default), github-private for a patron build, or patreon-post."
         };
         var patreonGate = new Option<string?>("--patreon-gate")
         {
             Description = "Path to a complete camelCase PatreonGate JSON document, or - for standard input."
         };
+        var linuxZip = new Option<string?>("--linux-zip")
+        {
+            Description = "Separate native Linux, Proton, or XIVLauncher package for the same patron build. github-private only."
+        };
         publish.Options.Add(assetDestination);
         publish.Options.Add(patreonGate);
+        publish.Options.Add(linuxZip);
         publish.SetAction(async (parseResult, cancellationToken) =>
         {
             var selectedAssetDestination = ParseAssetDestination(parseResult.GetValue(assetDestination));
@@ -217,7 +222,12 @@ public static class ReleaseCommands
                 destination,
                 parseResult.GetValue(indexMessage) ?? $"Publish {request.GameId} {request.Version}",
                 CatalogCommandSupport.GetDryRun(parseResult),
-                selectedAssetDestination);
+                selectedAssetDestination,
+                parseResult.GetValue(linuxZip));
+            if (completeRequest.LinuxZipPath is not null && selectedAssetDestination != ReleaseAssetDestination.GitHubPrivate)
+                throw CatalogCommandSupport.Validation("--linux-zip is supported only with --asset-destination github-private.");
+            if (selectedAssetDestination == ReleaseAssetDestination.GitHubPrivate)
+                PatronBuildsCommands.NoticeServiceOrigin(services, console);
 
             if (completeRequest.DryRun)
             {
@@ -265,7 +275,7 @@ public static class ReleaseCommands
         command.Options.Add(RequiredOption("--game", "Game id from the project index."));
         command.Options.Add(RequiredOption("--version", "Release version."));
         command.Options.Add(RequiredOption("--channel", "Release channel, such as stable or beta."));
-        command.Options.Add(new Option<string>("--repo") { Description = "GitHub repository in owner/name form. Uses the saved per-game repository when omitted." });
+        command.Options.Add(new Option<string>("--repo") { Description = "GitHub repository in owner/name form. Uses the saved per-game repository when omitted; github-private uses the repository in the game's patron access." });
         command.Options.Add(RequiredOption("--zip", "Wrapped package ZIP to upload."));
         command.Options.Add(new Option<string>("--asset-name") { Description = "Published asset filename. Defaults to the ZIP's filename." });
         command.Options.Add(new Option<string>("--notes") { Description = "Release notes." });
@@ -286,8 +296,12 @@ public static class ReleaseCommands
         var resolved = await CatalogCommandSupport.ResolveProjectAsync(projects, parseResult, cancellationToken);
         var gameId = parseResult.GetValue<string>("--game")!;
         var game = CatalogCommandSupport.FindGame(resolved.Index, gameId);
+        // A patron build never falls back to the public release repository: without --repo its
+        // repository is the one in the game's patron access on the service, which is authoritative.
         var repo = parseResult.GetValue<string>("--repo")
-                   ?? config.GetGameSourceRepo(resolved.ProjectPath, game.GameId);
+                   ?? (assetDestination == ReleaseAssetDestination.GitHubPrivate
+                       ? null
+                       : config.GetGameSourceRepo(resolved.ProjectPath, game.GameId));
         if (assetDestination == ReleaseAssetDestination.GitHub && string.IsNullOrWhiteSpace(repo))
         {
             throw CatalogCommandSupport.Validation(
@@ -307,6 +321,16 @@ public static class ReleaseCommands
             throw CatalogCommandSupport.Validation(
                 "Patreon-gated bytes cannot be published to a public GitHub release.");
         }
+        if (assetDestination == ReleaseAssetDestination.GitHubPrivate && gate is not null)
+        {
+            throw CatalogCommandSupport.Validation(
+                "Patron builds get their Patreon gate from the patron builds service; do not pass --patreon-gate.");
+        }
+        if (assetDestination == ReleaseAssetDestination.GitHubPrivate && parseResult.GetValue<string>("--asset-name") is not null)
+        {
+            throw CatalogCommandSupport.Validation(
+                "Patron builds use a fixed asset name for each game, version, channel, and platform; do not pass --asset-name.");
+        }
         if (assetDestination == ReleaseAssetDestination.PatreonPost && gate is null)
         {
             throw CatalogCommandSupport.Validation(
@@ -319,7 +343,8 @@ public static class ReleaseCommands
             game.GameId,
             parseResult.GetValue<string>("--version")!,
             parseResult.GetValue<string>("--channel")!,
-            assetDestination == ReleaseAssetDestination.GitHub
+            assetDestination == ReleaseAssetDestination.GitHub ||
+            assetDestination == ReleaseAssetDestination.GitHubPrivate && !string.IsNullOrWhiteSpace(repo)
                 ? CatalogCommandSupport.NormalizeGitHubRepo(repo!)
                 : string.Empty,
             parseResult.GetValue<string>("--zip")!,
@@ -334,8 +359,9 @@ public static class ReleaseCommands
         {
             null or "" or "github" => ReleaseAssetDestination.GitHub,
             "patreon" or "patreon-post" => ReleaseAssetDestination.PatreonPost,
+            "github-private" => ReleaseAssetDestination.GitHubPrivate,
             _ => throw CatalogCommandSupport.Validation(
-                "Asset destination must be github or patreon-post.")
+                "Asset destination must be github, github-private, or patreon-post.")
         };
 
     private static ModRelease FindRelease(PluginRepoIndex index, string gameId, string version, string channel)

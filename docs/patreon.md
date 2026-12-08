@@ -6,6 +6,8 @@ The CLI keeps Patreon campaign and tier metadata. For third-party authors, the w
 
 No custom download server is configured through the CLI. Do not put a paid ZIP on a public GitHub release.
 
+For automatic downloads instead of a manual attachment, publish patron builds from a private GitHub repository. The Accessibility Mods download service checks each player's membership and serves the file from your repository. See [Patron builds](patron-builds.md).
+
 The manager sends a player's Patreon sign-in only to `accessibilitymods.com` and `downloads.accessibilitymods.com`. A gated release whose `serverUrl`, or whose separate Linux package URL, names any other server is dropped from the catalog and reported as unobtainable.
 
 ## Players' Patreon sign-in

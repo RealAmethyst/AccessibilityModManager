@@ -90,6 +90,10 @@ amm-author index publish --message "Update catalog details" --project ./catalog 
 
 Changing catalog dependencies does not rebuild an existing ZIP. Keep its manifest consistent when preparing the next release.
 
+## Patron builds
+
+To offer a build only to your Patreon patrons with automatic installation, keep its ZIP in a private GitHub repository and publish it with `--asset-destination github-private`. Sign in to the patron builds service, prove control of this catalog, connect the repository, and choose the tiers once per game first. [Patron builds](patron-builds.md) walks through each step.
+
 ## Directory submission
 
 Publication automatically submits your catalog for discovery. If GitHub publication succeeds but the directory request fails, the CLI reports both facts and returns a nonzero exit code. Retry only the directory step:

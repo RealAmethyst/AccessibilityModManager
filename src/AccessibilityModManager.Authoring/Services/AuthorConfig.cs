@@ -252,6 +252,32 @@ public sealed class RecentProject
     /// Null before this machine has ever published the project.
     /// </summary>
     public string? LastPublishedIndexSha256 { get; set; }
+
+    /// <summary>
+    /// Game id → the private repository for that game's patron builds. Kept apart from
+    /// <see cref="GameSourceRepos"/>, which names the public release repository: the two must
+    /// never be confused, or a paid package could be uploaded publicly.
+    /// </summary>
+    public Dictionary<string, string> GamePatronRepos { get; set; } = new();
+
+    /// <summary>
+    /// A catalog proof code that has been requested and possibly published but not yet verified, so
+    /// verification can resume without publishing a new code. Removed once verified or expired.
+    /// </summary>
+    public PendingPatronProof? PendingPatronProof { get; set; }
+}
+
+public sealed class PendingPatronProof
+{
+    public string PluginId { get; set; } = "";
+    public string CatalogUrl { get; set; } = "";
+    public string ChallengeId { get; set; } = "";
+    public string Code { get; set; } = "";
+    public string Field { get; set; } = "";
+    public DateTimeOffset ExpiresAt { get; set; }
+
+    /// <summary>True once the catalog carrying the code has been pushed and read back.</summary>
+    public bool Published { get; set; }
 }
 
 /// <summary>

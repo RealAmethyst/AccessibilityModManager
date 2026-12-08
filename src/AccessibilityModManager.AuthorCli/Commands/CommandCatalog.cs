@@ -7,7 +7,7 @@ public static class CommandCatalog
     public static IReadOnlyList<string> TopLevelNames { get; } =
     [
         "project", "author", "game", "dependency", "script", "package", "release",
-        "index", "github", "patreon", "directory"
+        "index", "github", "patreon", "patron-builds", "directory"
     ];
 
     public static RootCommand CreateRoot(IServiceProvider services)
@@ -27,6 +27,7 @@ public static class CommandCatalog
             IndexCommands.Create(services),
             GitHubCommands.Create(services),
             PatreonCommands.Create(services),
+            PatronBuildsCommands.Create(services),
             DirectoryCommands.Create(services)
         ];
 
@@ -64,6 +65,7 @@ public static class CommandCatalog
 
         "game" => Help(path),
         "game repo" => "amm-author game repo sample-game --repo owner/game-mod --project ./plugin-catalog",
+        "game patron-access" => "amm-author game patron-access sample-game --repo owner/game-mod-patrons --tier-id 1234567 --project ./plugin-catalog",
         "game list" => Project(path),
         "game show" => $"amm-author {path} sample-game --project \"C:\\Mods\\Sample\"",
         "game add" => $"amm-author {path} --id sample-game --display-name \"Sample Game\" --project \"C:\\Mods\\Sample\"",
@@ -95,7 +97,7 @@ public static class CommandCatalog
         "release edit" => InputWithArgument(path, "sample-game 1.0.0 stable", "release.json"),
         "release remove" => $"{CatalogArguments(path, "sample-game 1.0.0 stable")} --yes",
         "release upload" => ReleaseUpload(path),
-        "release publish" => $"{ReleaseUpload(path)} --index-message \"Publish sample-game 1.0.0\"",
+        "release publish" => $"{ReleaseUpload(path)} --index-message \"Publish sample-game 1.0.0\"\n  amm-author {path} --game sample-game --version 1.0.0 --channel beta --zip \"C:\\Packages\\sample.zip\" --asset-destination github-private --project \"C:\\Mods\\Sample\" --yes",
 
         "index" => Help(path),
         "index show" or "index validate" or "index reconcile" or "index save" or
@@ -113,6 +115,11 @@ public static class CommandCatalog
         "patreon status" or "patreon login" or "patreon logout" or "patreon tiers" or
         "patreon post" => $"amm-author {path}",
         "patreon post validate" => $"amm-author {path} --url \"https://www.patreon.com/posts/123456\"",
+
+        "patron-builds" => Help(path),
+        "patron-builds status" or "patron-builds login" or "patron-builds logout" => $"amm-author {path}",
+        "patron-builds verify-catalog" => $"{Project(path)} --yes",
+        "patron-builds connect" => $"amm-author {path} --repo owner/game-mod-patrons",
 
         _ => Help(path)
     };

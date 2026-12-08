@@ -37,6 +37,7 @@ JSON inputs use camelCase field names. `--input FILE` reads a document; `--input
 ## Game commands
 
 - `game repo`: show or set the saved release repository. Arguments: `GAME-ID [--repo OWNER/NAME]`.
+- `game patron-access`: show or set who can download the game's patron builds. Arguments: `GAME-ID [--repo OWNER/NAME] [--tier-id ID ...]`. Without `--tier-id` it shows the current setting. Setting it needs at least one tier, your Patreon creator sign-in, and the patron builds sign-in; `--repo` defaults to the game's saved patron repository. Supports `--dry-run`. See [Patron builds](patron-builds.md).
 - `game list`: list games.
 - `game show`: show `GAME-ID` and its configuration.
 - `game add`: add a game using `--input FILE`, or `--id ID --display-name NAME` and optional fields.
@@ -84,7 +85,9 @@ Valid targets are `windows`, `proton`, `linux`, `windows-linux`, and `xivlaunche
 
 Both upload commands accept `--repo OWNER/NAME`, `--asset-name FILENAME`, `--notes TEXT`, and `--changelog-url HTTPS-URL`. Without `--repo`, the saved per-game repository is used. GitHub releases use tag `vVERSION`.
 
-`release publish` additionally accepts `--index-message TEXT` and `--asset-destination github|patreon-post`. Patreon-post publication requires `--patreon-gate FILE` with campaign, tier, post ID, and filename metadata. The ZIP is uploaded to Patreon separately in the browser. No server destination exists.
+`release publish` additionally accepts `--index-message TEXT` and `--asset-destination github|github-private|patreon-post`. Patreon-post publication requires `--patreon-gate FILE` with campaign, tier, post ID, and filename metadata. The ZIP is uploaded to Patreon separately in the browser.
+
+`github-private` publishes a patron build: the ZIP goes to the game's private patron repository under tag `GAME-ID--CHANNEL--vVERSION` and is registered with the patron builds service. Without `--repo` it uses the repository in the game's patron access on the service, never the public one; a different `--repo` is refused. It refuses `--asset-name` and `--patreon-gate`, and accepts `--linux-zip PATH` for a separate Linux, Proton, or XIVLauncher package. See [Patron builds](patron-builds.md). There is no custom server destination.
 
 ## Index commands
 
@@ -122,17 +125,29 @@ Run the separate `gh auth login` command to sign in. The author CLI delegates Gi
 
 See [Patreon releases](patreon.md) for the browser-download workflow.
 
+## Patron builds commands
+
+- `patron-builds status`: show whether this computer is signed in to the patron builds service, and until when.
+- `patron-builds login`: sign in with GitHub's device flow. Prints an address and a code to enter on any device, and tries to open the address. The sign-in lasts 8 hours.
+- `patron-builds logout`: remove the saved sign-in from this computer.
+- `patron-builds verify-catalog`: prove control of the project's published catalog by publishing a one-time code in `index.json`, then waiting for the service to read it. Requires `--yes`; supports `--dry-run`. Run it again to resume checking without a new code.
+- `patron-builds connect`: connect a private repository with `--repo OWNER/NAME`. Public repositories are refused. If the service's GitHub App is not installed, it prints the installation address and exits with status `repositoryConnectionPending`; run it again after installing. Supports `--dry-run`.
+
+See [Patron builds](patron-builds.md) for the walkthrough.
+
 ## Exit codes and automation
 
 - `0`: success.
 - `2`: command usage error.
 - `3`: validation failure.
 - `4`: authentication or trust failure.
-- `5`: conflict, confirmation required, or interrupted publication.
+- `5`: conflict, confirmation required, interrupted publication, or a pending patron builds step (`repositoryConnectionPending`, `catalogProofPending`).
 - `130`: cancelled.
 
 Successful JSON goes to standard output; error JSON goes to standard error. Check the exit code and read both streams. Do not treat an uploaded asset as proof that the catalog was also published: inspect `completedPhases`.
 
 Example automation instruction: "Use amm-author with --project and --json. Inspect the existing game and dependencies. Build and validate a new package, then show release publish --dry-run. Publish only the requested version to the selected repository. Preserve existing releases and report any partial result."
 
-For isolated jobs or tests, set `AMM_AUTHOR_CONFIG_DIR` to a dedicated author configuration directory and `AMM_AUTHOR_LOG_DIR` to a dedicated log directory. These do not replace GitHub CLI authentication configuration. The defaults use the user's local application data directory under `AccessibilityModManager-Author`.
+For isolated jobs or tests, set `AMM_AUTHOR_CONFIG_DIR` to a dedicated author configuration directory and `AMM_AUTHOR_LOG_DIR` to a dedicated log directory. These do not replace GitHub CLI authentication configuration. The defaults use the user's local application data directory under `AccessibilityModManager-Author`. The patron builds sign-in follows `AMM_AUTHOR_CONFIG_DIR` too.
+
+`AMM_PATRON_SERVER_URL` points the patron builds commands at another HTTPS origin, for service maintainers' staging tests. Leave it unset otherwise. Commands then name the service they use, and a sign-in made for one service is refused for another.

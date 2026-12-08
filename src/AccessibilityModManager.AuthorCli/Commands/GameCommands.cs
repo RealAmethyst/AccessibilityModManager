@@ -306,7 +306,43 @@ public static class GameCommands
                             ? $"Would use {repo} for {gameId} releases." : $"{gameId} release repository: {repo}."));
         });
 
+        var patronAccess = new Command("patron-access",
+            "Show or set which Patreon tiers can download this game's patron builds, and their private repository.");
+        var patronGame = new Argument<string>("game-id");
+        var patronRepo = new Option<string?>("--repo")
+        {
+            Description = "Private GitHub repository as owner/name. Defaults to the saved patron repository for the game."
+        };
+        var patronTiers = new Option<string[]>("--tier-id")
+        {
+            Description = "Patreon tier id allowed to download; repeat for each tier. Omit every option to show the current setting.",
+            AllowMultipleArgumentsPerToken = false
+        };
+        patronAccess.Arguments.Add(patronGame);
+        patronAccess.Options.Add(patronRepo);
+        patronAccess.Options.Add(patronTiers);
+        patronAccess.SetAction(async (parse, ct) =>
+        {
+            var context = services.GetRequiredService<AuthorProjectContext>();
+            var resolved = await CatalogCommandSupport.ResolveProjectAsync(context, parse, ct);
+            var gameId = parse.GetValue(patronGame)!;
+            CatalogCommandSupport.FindGame(resolved.Index, gameId);
+            PatronBuildsCommands.NoticeServiceOrigin(services, services.GetRequiredService<ICliConsole>());
+            var workflow = services.GetRequiredService<IPatronBuildsWorkflow>();
+            var tiers = parse.GetValue(patronTiers) ?? [];
+            var repo = parse.GetValue(patronRepo);
+            if (tiers.Length == 0 && repo is not null)
+                throw CatalogCommandSupport.Validation(
+                    "Choose at least one Patreon tier with --tier-id. List them with 'amm-author patreon tiers'.");
+            var result = tiers.Length == 0
+                ? await workflow.GetAccessAsync(resolved.ProjectPath, gameId, ct)
+                : await workflow.SetAccessAsync(resolved.ProjectPath, gameId, repo, tiers,
+                    CatalogCommandSupport.GetDryRun(parse), ct);
+            return PatronBuildsCommands.Complete(services.GetRequiredService<OutcomeWriter>(), parse, result);
+        });
+
         game.Subcommands.Add(repository);
+        game.Subcommands.Add(patronAccess);
         game.Subcommands.Add(list);
         game.Subcommands.Add(show);
         game.Subcommands.Add(add);

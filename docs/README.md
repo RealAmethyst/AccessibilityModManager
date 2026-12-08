@@ -9,7 +9,7 @@
 3. Open a terminal in the extracted folder. Run `./amm-author help` on Linux or `./amm-author.exe help` in PowerShell. Examples below use `amm-author`; use the local executable path or put its directory on PATH.
 4. Follow [the publishing walkthrough](publishing.md).
 
-You do not need a custom server, SSH upload settings, a registry administrator key, or access to Amethyst's dashboard. Public catalogs and public release ZIPs are hosted on GitHub. Patreon posts remain available for gated releases.
+You do not need a custom server, SSH upload settings, a registry administrator key, or access to Amethyst's dashboard. Public catalogs and public release ZIPs are hosted on GitHub. Patreon-gated releases can use Patreon posts, or patron builds from a private GitHub repository that players install directly in the manager.
 
 ## Documentation
 
@@ -18,6 +18,7 @@ You do not need a custom server, SSH upload settings, a registry administrator k
 - [Dependencies](dependencies.md): loaders, runtimes, automatic installation, pinned downloads, and when bundling makes sense.
 - [Lifecycle scripts](scripts.md): what scripts can do, when they run, and what users consent to.
 - [Patreon releases](patreon.md): post links, tiers, manual attachments, and verification limits.
+- [Patron builds](patron-builds.md): Patreon-gated builds from a private GitHub repository, installed by entitled players without a browser download.
 - [Command reference](commands.md): every command, options, automation, and exit codes.
 
 The complete `docs` directory is included in each CLI ZIP, including JSON examples in `docs/examples`. Paths in examples are relative to your terminal's current folder unless stated otherwise.
