@@ -161,11 +161,11 @@ amm-author release publish --game example-game --version 1.0.0 --channel stable 
 
 Use `project clone OWNER/REPO --project PATH` for an existing catalog. Each game can use its own GitHub release repository; the catalog repository receives the updated `index.json` as a normal commit and push. Package hashes and manager validation remain mandatory. The tool reports partial publication failures rather than calling them complete.
 
-Patreon releases use post links and manually uploaded attachments. Users download in their browser and select the ZIP for the manager to verify and install. The CLI does not promise automatic attachment downloads. Custom-server publishing and registry administration are absent from third-party authoring; Amethyst's dashboard and existing manager downloads remain supported.
+Patreon-gated releases have two options. Patron builds keep the ZIP in your own private GitHub repository: the Accessibility Mods download service checks each player's current Patreon membership, and entitled players install and update in the manager without a browser. See [patron builds](docs/patron-builds.md). Patreon posts use manually uploaded attachments that users download in their browser and select for the manager to verify. Custom download servers and registry administration are absent from third-party authoring; Amethyst's dashboard and existing manager downloads remain supported.
 
 ## Author documentation
 
-Start with [the author guide](docs/README.md) and [publishing walkthrough](docs/publishing.md). The documentation explains [catalogs and packages](docs/catalog.md), [dependencies and why to keep them separate](docs/dependencies.md), [lifecycle scripts](docs/scripts.md), and [Patreon](docs/patreon.md). The [command reference](docs/commands.md) lists all commands, options, JSON behavior, and exit codes. The complete `docs` folder and editable examples ship in each CLI ZIP.
+Start with [the author guide](docs/README.md) and [publishing walkthrough](docs/publishing.md). The documentation explains [catalogs and packages](docs/catalog.md), [dependencies and why to keep them separate](docs/dependencies.md), [lifecycle scripts](docs/scripts.md), [Patreon](docs/patreon.md), and [patron builds](docs/patron-builds.md). The [command reference](docs/commands.md) lists all commands, options, JSON behavior, and exit codes. The complete `docs` folder and editable examples ship in each CLI ZIP.
 
 ## Sharing your plugin
 

@@ -12,7 +12,7 @@ The manager sends a player's Patreon sign-in only to `accessibilitymods.com` and
 
 ## Players' Patreon sign-in
 
-The manager asks Patreon for the `identity.memberships` permission, which lets it see a player's membership in any creator's campaign. A player who signed in with an older manager has not granted it. Their gated releases from other creators are still listed, and installing one asks them to sign out of Patreon and sign in again.
+From version 2.0.14, the manager asks Patreon for the `identity.memberships` permission, which lets it see a player's membership in any creator's campaign. A player who signed in with an older manager has not granted it. Their gated releases from other creators are still listed, and installing one asks them to sign out of Patreon and sign in again.
 
 ## API limitation
 

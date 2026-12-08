@@ -11,7 +11,7 @@ The service keeps records only. It never stores your packages, and it never rece
 - Write access to that repository, and GitHub CLI signed in with `gh auth login`.
 - A Patreon creator campaign. Sign in with `amm-author patreon login`.
 
-Players need a manager that asks Patreon for the memberships permission. See [Players' Patreon sign-in](patreon.md#players-patreon-sign-in).
+Players need manager 2.0.14 or later, which asks Patreon for the memberships permission. Players who signed in with an older manager are asked to sign out of Patreon and sign in again the first time they install one of your patron builds. See [Players' Patreon sign-in](patreon.md#players-patreon-sign-in).
 
 ## 1. Sign in to the patron builds service
 
