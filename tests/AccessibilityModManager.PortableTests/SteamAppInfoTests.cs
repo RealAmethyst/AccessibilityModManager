@@ -54,6 +54,45 @@ public sealed class SteamAppInfoTests : IDisposable
     }
 
     [Fact]
+    public void ReadsTheShardedCacheOfCurrentSteamClients()
+    {
+        // 454650 and 20 fall in different shards; 30 shares a shard with neither and has no file.
+        WriteShards(
+            (454650, Launches(("START.exe", "default", "windows"), ("Tool.exe", "option1", "windows"))),
+            (20, Launches((@"exe\Game.exe", null, null))),
+            (21, Launches(("Other.exe", "default", "windows"))));
+        // An old single cache left beside the shards is not read: Steam deletes it after converting.
+        Write(true, (454650, Launches(("Old.exe", "default", "windows"))));
+
+        Assert.Equal("START.exe", SteamAppInfo.LaunchExecutable(root, "454650"));
+        Assert.Equal("exe/Game.exe", SteamAppInfo.LaunchExecutable(root, "20"));
+        Assert.Equal("Other.exe", SteamAppInfo.LaunchExecutable(root, "21"));
+        Assert.Null(SteamAppInfo.LaunchExecutable(root, "30"));
+    }
+
+    [Fact]
+    public void ADamagedShardGivesNoExecutable()
+    {
+        WriteShards((454650, Launches(("START.exe", "default", "windows"))));
+        var path = Path.Combine(root, "appcache", "appinfo", $"appinfo_{SteamAppInfo.Shard(454650):x2}.vdf");
+        var bytes = File.ReadAllBytes(path);
+        File.WriteAllBytes(path, bytes[..(bytes.Length - 10)]);
+        Assert.Null(SteamAppInfo.LaunchExecutable(root, "454650"));
+
+        bytes[24] = 0xFF; // string table size beyond the file
+        File.WriteAllBytes(path, bytes);
+        Assert.Null(SteamAppInfo.LaunchExecutable(root, "454650"));
+    }
+
+    [Theory]
+    [InlineData(454650u, 0x0Du)]
+    [InlineData(1462040u, 0x7Cu)]
+    [InlineData(1984270u, 0xF5u)]
+    public void TheShardOfAnAppFollowsSteamsHash(uint appId, uint expected) =>
+        // Shard files in which a December 2026 Steam client stored these apps.
+        Assert.Equal(expected, SteamAppInfo.Shard(appId));
+
+    [Fact]
     public void ReadsAnInstalledSteamClientCache()
     {
         // AMM_STEAM_APPINFO=<steam root>|<app id>|<expected executable>
@@ -113,6 +152,55 @@ public sealed class SteamAppInfoTests : IDisposable
         }
         Directory.CreateDirectory(Path.Combine(root, "appcache"));
         File.WriteAllBytes(Path.Combine(root, "appcache", "appinfo.vdf"), file.ToArray());
+    }
+
+    /// <summary>
+    /// Writes format 2A shard files, each holding its apps: header, index (entries with summary
+    /// fields after the first 16 bytes), key string table, then each app's SHA-1 and binary VDF.
+    /// </summary>
+    private void WriteShards(params (uint AppId, Node Root)[] apps)
+    {
+        var directory = Path.Combine(root, "appcache", "appinfo");
+        Directory.CreateDirectory(directory);
+        foreach (var shard in apps.GroupBy(app => SteamAppInfo.Shard(app.AppId)))
+        {
+            var strings = new List<string>();
+            var index = new MemoryStream();
+            var data = new MemoryStream();
+            foreach (var (appId, node) in shard)
+            {
+                var kv = new MemoryStream();
+                WriteNode(kv, node, true, strings);
+                kv.WriteByte(0x08);
+                var summary = new byte[37]; // change number .. type fields, as a real entry carries
+                WriteUInt(index, appId);
+                WriteUInt(index, (uint)data.Length);
+                WriteUInt(index, (uint)(20 + kv.Length));
+                WriteUInt(index, (uint)summary.Length);
+                index.Write(summary);
+                data.Write(new byte[20]);
+                data.Write(kv.ToArray());
+            }
+            var table = new MemoryStream();
+            foreach (var value in strings) WriteCString(table, value);
+
+            var file = new MemoryStream();
+            WriteUInt(file, 0x0756442A);
+            WriteUInt(file, 1);
+            WriteUInt(file, shard.Key);
+            WriteUInt(file, 256);
+            WriteUInt(file, (uint)shard.Count());
+            WriteUInt(file, (uint)index.Length);
+            WriteUInt(file, (uint)strings.Count);
+            WriteUInt(file, (uint)table.Length);
+            WriteUInt(file, (uint)data.Length);
+            WriteUInt(file, 0);
+            WriteUInt(file, 0);
+            file.Write(index.ToArray());
+            file.Write(table.ToArray());
+            file.Write(data.ToArray());
+            File.WriteAllBytes(Path.Combine(directory, $"appinfo_{shard.Key:x2}.vdf"), file.ToArray());
+        }
     }
 
     private static void WriteNode(Stream stream, Node node, bool stringTable, List<string> strings)

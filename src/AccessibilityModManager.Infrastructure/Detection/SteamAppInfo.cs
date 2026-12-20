@@ -4,8 +4,10 @@ using System.Text;
 namespace AccessibilityModManager.Infrastructure.Detection;
 
 /// <summary>
-/// Reads the executable Steam itself launches for a game from Steam's binary app cache
-/// (<c>appcache/appinfo.vdf</c>, formats 27 to 29). Only a single, unambiguous Windows default
+/// Reads the executable Steam itself launches for a game from Steam's binary app cache. Steam
+/// clients from December 2026 on keep it in 256 shard files, <c>appcache/appinfo/appinfo_XX.vdf</c>
+/// (format 2A), and delete the single <c>appcache/appinfo.vdf</c> of earlier clients (formats 27
+/// to 29), which is read when there are no shards. Only a single, unambiguous Windows default
 /// launch entry is returned, or a single entry of unspecified type when the game has no default
 /// one; anything else, including an unreadable cache, returns null.
 /// </summary>
@@ -14,18 +16,27 @@ public static class SteamAppInfo
     private const uint Version27 = 0x07564427;
     private const uint Version28 = 0x07564428;
     private const uint Version29 = 0x07564429;
+    private const uint Version2A = 0x0756442A;
+    private const int ShardHeaderBytes = 44;
+    private const int ShardEntryBytes = 16;
     private const long MaxFileBytes = 512L * 1024 * 1024;
     private const int MaxDepth = 32;
 
     public static string? LaunchExecutable(string steamRoot, string appId)
     {
         if (!uint.TryParse(appId, out var wanted) || wanted == 0) return null;
-        var path = Path.Combine(steamRoot, "appcache", "appinfo.vdf");
+        var shards = Path.Combine(steamRoot, "appcache", "appinfo");
+        var path = Directory.Exists(shards)
+            ? Path.Combine(shards, $"appinfo_{Shard(wanted):x2}.vdf")
+            : Path.Combine(steamRoot, "appcache", "appinfo.vdf");
         try
         {
             var info = new FileInfo(path);
             if (!info.Exists || info.Length > MaxFileBytes) return null;
-            return Find(File.ReadAllBytes(path), wanted);
+            var data = File.ReadAllBytes(path);
+            return data.Length >= 4 && BinaryPrimitives.ReadUInt32LittleEndian(data) == Version2A
+                ? FindInShard(data, wanted)
+                : Find(data, wanted);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
                                    ArgumentException or IndexOutOfRangeException or FormatException)
@@ -65,6 +76,64 @@ public static class SteamAppInfo
         return null;
     }
 
+    /// <summary>
+    /// The shard file that holds an app: the low byte of the MurmurHash3 finalizer of its ID, as
+    /// documented by xPaw/SteamAppInfo for format 2A.
+    /// </summary>
+    public static uint Shard(uint appId)
+    {
+        var hash = appId;
+        hash ^= hash >> 16;
+        hash *= 0x85EBCA6B;
+        hash ^= hash >> 13;
+        hash *= 0xC2B2AE35;
+        hash ^= hash >> 16;
+        return hash & 0xFF;
+    }
+
+    /// <summary>
+    /// Reads one format 2A shard: a 44-byte header, an index of variable-length entries, a key
+    /// string table and the data. Each index entry starts with the app ID, its data's offset from
+    /// the start of the data, the data's size and the size of the entry's remaining fields. Each
+    /// data entry is a 20-byte SHA-1 of the binary VDF followed by that VDF.
+    /// </summary>
+    internal static string? FindInShard(byte[] data, uint wanted)
+    {
+        if (data.Length < ShardHeaderBytes || BinaryPrimitives.ReadUInt32LittleEndian(data) != Version2A) return null;
+        uint Header(int field) => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(8 + field * 4));
+        var appCount = Header(2);
+        long indexSize = Header(3), stringCount = Header(4), stringTableSize = Header(5), dataSize = Header(6);
+        long stringTable = ShardHeaderBytes + indexSize;
+        long dataStart = stringTable + stringTableSize;
+        if (dataStart + dataSize > data.Length || stringCount > stringTableSize)
+            throw new FormatException("Invalid Steam app cache shard header.");
+        var strings = ReadStrings(data, (int)stringTable, (int)stringCount, (int)dataStart);
+
+        long entry = ShardHeaderBytes;
+        for (var index = 0; index < appCount; index++)
+        {
+            if (entry + ShardEntryBytes > stringTable)
+                throw new FormatException("Invalid Steam app cache shard index.");
+            var span = data.AsSpan((int)entry);
+            var appId = BinaryPrimitives.ReadUInt32LittleEndian(span);
+            long offset = BinaryPrimitives.ReadUInt32LittleEndian(span[4..]);
+            long size = BinaryPrimitives.ReadUInt32LittleEndian(span[8..]);
+            long summary = BinaryPrimitives.ReadUInt32LittleEndian(span[12..]);
+            if (appId == wanted)
+            {
+                if (size < 21 || offset + size > dataSize)
+                    throw new FormatException("Invalid Steam app cache shard entry.");
+                var position = (int)(dataStart + offset + 20);
+                var root = ReadObject(data, ref position, strings, 0);
+                if (position != dataStart + offset + size)
+                    throw new FormatException("Steam app cache shard entry has an unexpected size.");
+                return SingleWindowsLaunch(root);
+            }
+            entry += ShardEntryBytes + summary;
+        }
+        return null;
+    }
+
     private static string? SingleWindowsLaunch(Dictionary<string, object> root)
     {
         if (Child(Child(Child(root, "appinfo"), "config"), "launch") is not { } launch) return null;
@@ -100,10 +169,17 @@ public static class SteamAppInfo
     {
         var count = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset));
         if (count > data.Length) throw new FormatException("Invalid Steam app cache string table.");
+        return ReadStrings(data, offset + 4, (int)count, data.Length);
+    }
+
+    private static string[] ReadStrings(byte[] data, int position, int count, int end)
+    {
         var strings = new string[count];
-        var position = offset + 4;
         for (var index = 0; index < count; index++)
+        {
             strings[index] = ReadCString(data, ref position);
+            if (position > end) throw new FormatException("Invalid Steam app cache string table.");
+        }
         return strings;
     }
 
