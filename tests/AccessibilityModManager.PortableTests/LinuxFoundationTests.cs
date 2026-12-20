@@ -655,6 +655,51 @@ public sealed class LinuxFoundationTests : IDisposable
     }
 
     [Fact]
+    public async Task ProtonCheckEndsTheWineSessionItStartedInThatPrefixOnly()
+    {
+        // Steam's next start of the game waits for the prefix's wineserver to exit, which never
+        // happens while a screen reader's helper keeps the session alive.
+        if (!OperatingSystem.IsLinux()) return;
+        var steam = Path.Combine(_root, "Steam");
+        var compat = Path.Combine(steam, "steamapps", "compatdata", "123");
+        var dotnet = Path.Combine(compat, "pfx", "drive_c", "Program Files", "dotnet", "dotnet.exe");
+        var protonRoot = Path.Combine(_root, "Proton");
+        var proton = Path.Combine(protonRoot, "proton");
+        var wineserver = Path.Combine(protonRoot, "files", "bin", "wineserver");
+        var record = Path.Combine(_root, "wineserver.calls");
+        var lingering = Path.Combine(_root, "lingering.pid");
+        Directory.CreateDirectory(Path.GetDirectoryName(dotnet)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(wineserver)!);
+        File.WriteAllText(dotnet, "stub");
+        File.WriteAllText(proton, $$"""
+            #!/bin/sh
+            printf 'Microsoft.NETCore.App 9.0.20 [C:\Program Files\dotnet\shared\Microsoft.NETCore.App]\n'
+            printf 'Microsoft.WindowsDesktop.App 9.0.20 [C:\Program Files\dotnet\shared\Microsoft.WindowsDesktop.App]\n'
+            sleep 60 &
+            echo $! > '{{lingering}}'
+            """ + "\n");
+        File.WriteAllText(wineserver, $$"""
+            #!/bin/sh
+            printf '%s %s\n' "$WINEPREFIX" "$*" >> '{{record}}'
+            kill "$(cat '{{lingering}}')"
+            """ + "\n");
+        foreach (var script in new[] { proton, wineserver })
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var provisioner = new ProtonWindowsDesktopRuntime(new HttpClient(), Path.Combine(_root, "cache"));
+        try
+        {
+            Assert.True(await provisioner.IsInstalledAsync(new ProtonContext(proton, steam, compat, "123"))
+                .WaitAsync(TimeSpan.FromSeconds(20)));
+            Assert.Equal(Path.Combine(compat, "pfx") + " -k", File.ReadAllText(record).Trim());
+        }
+        finally
+        {
+            if (File.Exists(lingering) && int.TryParse(File.ReadAllText(lingering).Trim(), out var pid))
+                try { System.Diagnostics.Process.GetProcessById(pid).Kill(); } catch { }
+        }
+    }
+
+    [Fact]
     public void SteamConfigEditorRestoresExactPreviousOptionAndOtherSettings()
     {
         const string original = """

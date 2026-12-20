@@ -237,6 +237,8 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
         // starts in every prefix) inherit the output pipes and can keep them open long after the
         // command finished, so waiting for the end of the output never returned. Output written
         // before Proton exited is already in the pipes and is read during a short grace period.
+        // The Wine session the command started is then ended: kept alive by such a helper it
+        // never ends by itself, and Steam's next start of the game waits for it (wineserver -w).
         using var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         process.Exited += (_, _) => exited.TrySetResult();
@@ -248,6 +250,7 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
         try
         {
             await exited.Task.WaitAsync(TimeSpan.FromMinutes(10), ct);
+            await EndWineSessionAsync(context, ct);
             await Task.WhenAny(readers, Task.Delay(TimeSpan.FromSeconds(2), ct));
             lock (stdout) lock (stderr)
                 return (process.ExitCode, stdout + "\n" + stderr);
@@ -256,6 +259,30 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
         {
             if (!process.HasExited) process.Kill(entireProcessTree: true);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Ends every Wine process in this game's prefix with the selected Proton's own wineserver.
+    /// Only this prefix is affected; the manager runs here only while the game is not running.
+    /// A Proton build without a wineserver at <c>files/bin</c> is left as it is.
+    /// </summary>
+    private static async Task EndWineSessionAsync(ProtonContext context, CancellationToken ct)
+    {
+        var wineserver = Path.Combine(Path.GetDirectoryName(context.ProtonExecutable)!, "files", "bin", "wineserver");
+        if (!File.Exists(wineserver)) return;
+        var start = new ProcessStartInfo(wineserver) { UseShellExecute = false };
+        start.ArgumentList.Add("-k");
+        start.Environment["WINEPREFIX"] = Path.Combine(context.CompatDataPath, "pfx");
+        using var process = Process.Start(start);
+        if (process is null) return;
+        try
+        {
+            await process.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        }
+        catch (TimeoutException)
+        {
+            process.Kill(entireProcessTree: true);
         }
     }
 
