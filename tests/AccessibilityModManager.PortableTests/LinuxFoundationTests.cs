@@ -619,6 +619,42 @@ public sealed class LinuxFoundationTests : IDisposable
     }
 
     [Fact]
+    public async Task ProtonCheckReturnsWhenProtonExitsEvenIfThePrefixKeepsItsOutputOpen()
+    {
+        // Wine's background processes in the prefix, kept alive by a screen reader's helper,
+        // inherit Proton's output pipes. The check must end with Proton, not with the pipes.
+        if (!OperatingSystem.IsLinux()) return;
+        var steam = Path.Combine(_root, "Steam");
+        var compat = Path.Combine(steam, "steamapps", "compatdata", "123");
+        var dotnet = Path.Combine(compat, "pfx", "drive_c", "Program Files", "dotnet", "dotnet.exe");
+        var proton = Path.Combine(_root, "proton");
+        var lingering = Path.Combine(_root, "lingering.pid");
+        Directory.CreateDirectory(Path.GetDirectoryName(dotnet)!);
+        File.WriteAllText(dotnet, "stub");
+        File.WriteAllText(proton, $$"""
+            #!/bin/sh
+            printf 'Microsoft.NETCore.App 9.0.20 [C:\Program Files\dotnet\shared\Microsoft.NETCore.App]\n'
+            printf 'Microsoft.WindowsDesktop.App 9.0.20 [C:\Program Files\dotnet\shared\Microsoft.WindowsDesktop.App]\n'
+            sleep 60 &
+            echo $! > '{{lingering}}'
+            """ + "\n");
+        File.SetUnixFileMode(proton, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var provisioner = new ProtonWindowsDesktopRuntime(new HttpClient(), Path.Combine(_root, "cache"));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            Assert.True(await provisioner.IsInstalledAsync(new ProtonContext(proton, steam, compat, "123"))
+                .WaitAsync(TimeSpan.FromSeconds(20)));
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"took {clock.Elapsed}");
+        }
+        finally
+        {
+            if (File.Exists(lingering) && int.TryParse(File.ReadAllText(lingering).Trim(), out var pid))
+                try { System.Diagnostics.Process.GetProcessById(pid).Kill(); } catch { }
+        }
+    }
+
+    [Fact]
     public void SteamConfigEditorRestoresExactPreviousOptionAndOtherSettings()
     {
         const string original = """

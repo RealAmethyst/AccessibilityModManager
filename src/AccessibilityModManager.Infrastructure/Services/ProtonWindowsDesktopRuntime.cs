@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace AccessibilityModManager.Infrastructure.Services;
@@ -231,19 +232,46 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
         start.Environment["STEAM_COMPAT_APP_ID"] = context.AppId;
         start.Environment["DOTNET_ROOT"] = string.Empty;
 
-        using var process = Process.Start(start)
-            ?? throw new InvalidOperationException("Could not start Proton for runtime setup.");
+        // The wait ends when Proton itself exits, not when its output ends. Wine's background
+        // processes in the prefix (wineserver, services, and helpers a screen reader such as Linda
+        // starts in every prefix) inherit the output pipes and can keep them open long after the
+        // command finished, so waiting for the end of the output never returned. Output written
+        // before Proton exited is already in the pipes and is read during a short grace period.
+        using var process = new Process { StartInfo = start, EnableRaisingEvents = true };
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        process.Exited += (_, _) => exited.TrySetResult();
+        if (!process.Start())
+            throw new InvalidOperationException("Could not start Proton for runtime setup.");
+        var stdout = new StringBuilder();
+        var stderr = new StringBuilder();
+        var readers = Task.WhenAll(Collect(process.StandardOutput, stdout), Collect(process.StandardError, stderr));
         try
         {
-            var stdout = process.StandardOutput.ReadToEndAsync(ct);
-            var stderr = process.StandardError.ReadToEndAsync(ct);
-            await process.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromMinutes(10), ct);
-            return (process.ExitCode, await stdout + "\n" + await stderr);
+            await exited.Task.WaitAsync(TimeSpan.FromMinutes(10), ct);
+            await Task.WhenAny(readers, Task.Delay(TimeSpan.FromSeconds(2), ct));
+            lock (stdout) lock (stderr)
+                return (process.ExitCode, stdout + "\n" + stderr);
         }
         catch
         {
             if (!process.HasExited) process.Kill(entireProcessTree: true);
             throw;
+        }
+    }
+
+    /// <summary>Appends everything read until the stream ends or the process object is disposed.</summary>
+    private static async Task Collect(StreamReader reader, StringBuilder text)
+    {
+        var buffer = new char[4096];
+        try
+        {
+            int read;
+            while ((read = await reader.ReadAsync(buffer)) > 0)
+                lock (text) text.Append(buffer, 0, read);
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or IOException or InvalidOperationException)
+        {
+            // Disposing the process closes a pipe that Wine's background processes still hold.
         }
     }
 
