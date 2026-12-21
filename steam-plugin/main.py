@@ -45,7 +45,31 @@ def manager_environment() -> dict[str, str]:
         if owned and os.path.exists(bus):
             env["XDG_RUNTIME_DIR"] = runtime
             env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + bus
+    # For the same reason there is no display. Windows installers the manager runs under Proton,
+    # such as the .NET Desktop Runtime's, create a window even when quiet and fail without one.
+    if "DISPLAY" not in env:
+        env.update(steam_display())
     return env
+
+
+def steam_display() -> dict[str, str]:
+    """The X display of the running Steam client, which is the one of the current session."""
+    try:
+        with open(os.path.join(decky.HOME, ".steam", "steam.pid"), encoding="ascii") as file:
+            process = f"/proc/{int(file.read())}"
+        with open(process + "/environ", "rb") as file:
+            steam = dict(item.split(b"=", 1) for item in file.read().split(b"\0") if b"=" in item)
+    except (OSError, ValueError):
+        return {}
+    display = os.fsdecode(steam.get(b"DISPLAY", b""))
+    if not display:
+        return {}
+    found = {"DISPLAY": display}
+    # Steam can run in a container, where this file has a path that exists only inside it.
+    authority = os.fsdecode(steam.get(b"XAUTHORITY", b""))
+    if authority and os.access(process + "/root" + authority, os.R_OK):
+        found["XAUTHORITY"] = process + "/root" + authority
+    return found
 
 
 def same_mod(a: dict, b: dict) -> bool:

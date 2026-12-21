@@ -15,6 +15,7 @@ All work goes through the Linux Accessibility Mod Manager, which must be install
   - All downloads, SHA-256 checks and install steps happen in the manager.
   - The backend clears the library path that Decky's bundled Python sets.
   - It also gives the manager the user's session bus, so Patreon works while the desktop keyring is unlocked.
+  - It also gives the manager the Steam client's display, because Windows installers run under Proton (such as .NET's) need one even when quiet.
 - Mods that run through Proton keep their setup in the game's Steam launch options.
   - For an install, update or uninstall, the page reads those options from Steam and gives them to the manager.
   - The backend records a pending hand-off before the manager starts.
