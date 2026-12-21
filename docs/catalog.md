@@ -38,7 +38,7 @@ Offline validation cannot inspect a user's actual game installation, determine c
 
 Explicit Proton launch configuration can be supplied as `--proton-config FILE`, using the manager's `ProtonLaunchConfig` model. Specialized XIVLauncher configuration uses `--target-platform xivlauncher --xivlauncher-config FILE`. The builder verifies the configuration through the current manager parser and checks required package assets.
 
-The release uploader derives its target platform from the validated manifest. A Windows script does not become a Linux host script. The current lifecycle script format supports `.exe`, `.ps1`, `.cmd`, and `.bat`; native Linux and Proton packages must satisfy the manager's platform rules.
+The release uploader derives its target platform from the validated manifest. A Windows script does not become a Linux host script. A pre-install script that only checks files can declare the same checks as `linuxChecks`, which the Linux manager performs in its place; see [PROTON_LOADER_BACKEND.md](../PROTON_LOADER_BACKEND.md). The current lifecycle script format supports `.exe`, `.ps1`, `.cmd`, and `.bat`; native Linux and Proton packages must satisfy the manager's platform rules.
 
 ## Trust and listing
 
