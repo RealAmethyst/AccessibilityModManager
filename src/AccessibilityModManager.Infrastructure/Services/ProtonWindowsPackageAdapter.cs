@@ -158,6 +158,10 @@ public sealed class ProtonWindowsPackageAdapter(
                     pair.Key.Equals("prism.dll", StringComparison.OrdinalIgnoreCase) ||
                     pair.Key.EndsWith("/prism.dll", StringComparison.OrdinalIgnoreCase))
                 .ToArray();
+            // Prism's own Tolk replacement only forwards to the prism.dll beside it, which gets the
+            // Linux bridge below. It needs no replacement of its own.
+            if (prismTargets.Length > 0 && await ArePrismTolkShimsAsync(tolkTargets, prismTargets, ct))
+                tolkTargets = [];
             if (prismTargets.Length > 0 && tolkTargets.Length > 0)
                 throw new InvalidOperationException(
                     "This Windows package mixes Prism and Tolk speech files. " +
@@ -391,6 +395,23 @@ public sealed class ProtonWindowsPackageAdapter(
         PathSafety.EnsureNoReparseTraversal(game.InstallPath, path, "game executable");
         return PeImage.Read(path)?.Machine ??
             throw new InvalidOperationException("The game executable is not a readable Windows program.");
+    }
+
+    /// <summary>
+    /// Whether every tolk.dll is the one the official Prism 0.18.3 release ships, beside a prism.dll.
+    /// </summary>
+    private async Task<bool> ArePrismTolkShimsAsync(KeyValuePair<string, string>[] tolkTargets,
+        KeyValuePair<string, string>[] prismTargets, CancellationToken ct)
+    {
+        foreach (var (target, source) in tolkTargets)
+        {
+            var prism = target[..^"tolk.dll".Length] + "prism.dll";
+            if (!prismTargets.Any(pair => pair.Key.Equals(prism, StringComparison.OrdinalIgnoreCase))) return false;
+            await using var stream = File.OpenRead(source);
+            var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
+            if (!hash.Equals(tolkShimSha256 ?? OfficialTolkShimSha256, StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        return tolkTargets.Length > 0;
     }
 
     private async Task<PrismAssets> PreparePrismBridgeAsync(
