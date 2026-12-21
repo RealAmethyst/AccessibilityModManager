@@ -196,20 +196,6 @@ public sealed class ProtonX86GameTests : IDisposable
     }
 
     [Fact]
-    public async Task RuntimeForAnUnreadableGameExecutableIsRefused()
-    {
-        if (!OperatingSystem.IsLinux()) return;
-        var setup = CreateX86Game();
-        File.WriteAllText(Path.Combine(setup.Game.InstallPath, "FFVIII.exe"), "not a Windows program");
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            setup.Coordinator.InstallAsync(setup.Game, setup.Release, setup.PackagePath));
-
-        Assert.Contains("not a readable Windows program", error.Message);
-        Assert.False(File.Exists(Path.Combine(setup.Game.InstallPath, "dinput8.dll")));
-    }
-
-    [Fact]
     public async Task ProtonPackageForAnX86GameChecksTheX86Runtime()
     {
         if (!OperatingSystem.IsLinux()) return;

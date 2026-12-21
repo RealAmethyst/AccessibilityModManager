@@ -309,16 +309,14 @@ public sealed class ProtonSteamInstallCoordinator(
     /// <summary>
     /// Installs the package's Windows Desktop Runtime for the game's architecture. The runtime
     /// loads into the game process (a Reloaded II loader, for example), so a 32-bit game needs
-    /// the x86 runtime. A game executable that is not a readable Windows program is refused,
-    /// because its architecture is unknown. Only the legacy x64 9.0.20 runtime has a built-in
-    /// installer digest.
+    /// the x86 runtime. A game executable that is not a readable Windows program keeps the
+    /// earlier x64 behavior. Only the legacy x64 9.0.20 runtime has a built-in installer digest.
     /// </summary>
     private async Task EnsureDesktopRuntimeAsync(GameInstall game, ProtonLaunchConfig launch,
         ProtonContext context, CancellationToken ct)
     {
         var gameExe = PathSafety.CombineContained(game.InstallPath, game.Game.ExeName!.Replace('\\', '/'));
-        var architecture = PeImage.Read(gameExe)?.Machine ?? throw new InvalidOperationException(
-            "The game executable is not a readable Windows program, so the .NET runtime it needs is unknown.");
+        var architecture = PeImage.Read(gameExe)?.Machine ?? Machine.Amd64;
         var sha512 = launch.WindowsDesktopRuntimeSha512 ?? (architecture == Machine.Amd64
             ? ProtonWindowsDesktopRuntime.InstallerSha512
             : throw new InvalidDataException(
