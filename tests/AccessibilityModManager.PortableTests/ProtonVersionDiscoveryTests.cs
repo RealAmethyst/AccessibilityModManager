@@ -31,7 +31,7 @@ public sealed class ProtonVersionDiscoveryTests : IDisposable
         var proton = AddProton(Path.Combine(steam, "steamapps", "common", "Proton 10.0"));
         WriteLibraryFolders(steam, steam + "/", Path.Combine(root, "unplugged-drive"));
 
-        Assert.Equal([proton], LinuxModInstaller.FindProtonVersions(steam));
+        Assert.Equal([proton], FindProtonInTestFolder(steam));
     }
 
     [Fact]
@@ -40,8 +40,17 @@ public sealed class ProtonVersionDiscoveryTests : IDisposable
         var steam = Path.Combine(root, "steam");
         var proton = AddProton(Path.Combine(steam, "steamapps", "common", "Proton 9.0"));
 
-        Assert.Equal([proton], LinuxModInstaller.FindProtonVersions(steam));
+        Assert.Equal([proton], FindProtonInTestFolder(steam));
     }
+
+    /// <summary>
+    /// The search also covers the machine's own /usr/share/steam/compatibilitytools.d, which may hold
+    /// a system-wide Proton, so count only what this test created.
+    /// </summary>
+    private string[] FindProtonInTestFolder(string steam) =>
+        LinuxModInstaller.FindProtonVersions(steam)
+            .Where(path => path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .ToArray();
 
     private static string AddProton(string directory)
     {
