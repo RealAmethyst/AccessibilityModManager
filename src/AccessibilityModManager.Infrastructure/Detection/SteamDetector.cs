@@ -66,8 +66,6 @@ public sealed class SteamDetector : ISteamDetector
                     if (Directory.Exists(gamePath) && _gameVerifier.VerifyInstallPath(game, gamePath) &&
                         !results.Any(result => result.Game.GameId == game.GameId))
                     {
-                        var prefixPath = Path.Combine(libraryPath, "steamapps", "compatdata",
-                            game.EffectiveSteamAppId!, "pfx");
                         results.Add(new GameInstall
                         {
                             Game = game,
@@ -75,7 +73,7 @@ public sealed class SteamDetector : ISteamDetector
                             InstallPath = gamePath,
                             SteamLibraryPath = libraryPath,
                             SteamRootPath = steamRoot,
-                            ProtonPrefixPath = Directory.Exists(prefixPath) ? prefixPath : null,
+                            ProtonPrefixPath = FindProtonPrefix(libraryPath, steamRoot, game.EffectiveSteamAppId!),
                             IsValid = true
                         });
                         _logger.Information("Detected {Game} at {Path}", game.DisplayName, gamePath);
@@ -86,6 +84,15 @@ public sealed class SteamDetector : ISteamDetector
 
         return Task.FromResult(results);
     }
+
+    /// <summary>
+    /// Steam normally keeps a game's Proton prefix in the library that holds the game. On a Steam
+    /// Deck it keeps the prefixes of games on the SD card in the Steam root's own library instead.
+    /// </summary>
+    private static string? FindProtonPrefix(string libraryPath, string steamRoot, string appId) =>
+        new[] { libraryPath, steamRoot }
+            .Select(library => Path.Combine(library, "steamapps", "compatdata", appId, "pfx"))
+            .FirstOrDefault(Directory.Exists);
 
     private List<string> FindSteamPaths()
     {

@@ -107,6 +107,42 @@ public sealed class LinuxFoundationTests : IDisposable
         Assert.Equal(protonPrefix, install.ProtonPrefixPath);
     }
 
+    [Theory]
+    [InlineData(false, true, "Steam")] // Steam Deck: SD card game, prefix in the Steam root
+    [InlineData(true, true, "OtherLibrary")] // the game's own library comes first
+    [InlineData(false, false, null)] // never started with Proton
+    public async Task SteamDetectorFindsProtonPrefixInLibraryOrSteamRoot(
+        bool inLibrary, bool inRoot, string? expectedOwner)
+    {
+        var steamRoot = Path.Combine(_root, "Steam");
+        var library = Path.Combine(_root, "OtherLibrary");
+        var steamapps = Path.Combine(library, "steamapps");
+        var gameFolder = Path.Combine(steamapps, "common", "Example Game");
+        Directory.CreateDirectory(Path.Combine(steamRoot, "steamapps"));
+        Directory.CreateDirectory(gameFolder);
+        string Prefix(string owner) => Path.Combine(_root, owner, "steamapps", "compatdata", "123", "pfx");
+        if (inLibrary) Directory.CreateDirectory(Prefix("OtherLibrary"));
+        if (inRoot) Directory.CreateDirectory(Prefix("Steam"));
+        File.WriteAllText(Path.Combine(gameFolder, "Game.exe"), "test");
+        File.WriteAllText(Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf"),
+            $"\"libraryfolders\"\n{{\n\"1\"\n{{\n\"path\" \"{library}\"\n}}\n}}");
+        File.WriteAllText(Path.Combine(steamapps, "appmanifest_123.acf"),
+            "\"AppState\"\n{\n\"appid\" \"123\"\n\"installdir\" \"Example Game\"\n\"StateFlags\" \"4\"\n}");
+
+        var game = new GameDefinition
+        {
+            GameId = "example",
+            DisplayName = "Example",
+            SteamAppId = "123",
+            ExeName = "Game.exe"
+        };
+        var detector = new SteamDetector(new GameVerifier(_logger), _logger, steamRoot);
+        var install = Assert.Single(await detector.DetectInstalledGamesAsync([game], "test-plugin"));
+
+        Assert.Equal(library, install.SteamLibraryPath);
+        Assert.Equal(expectedOwner is null ? null : Prefix(expectedOwner), install.ProtonPrefixPath);
+    }
+
     [Fact]
     public void GameVerifierAcceptsWindowsSeparatorsForSteamGameFilesOnLinux()
     {
