@@ -116,8 +116,19 @@ public sealed class SteamAppInfoTests : IDisposable
 
     private static Node Branch(string key, params Node[] children) => new(key, null, [.. children]);
 
+    private void Write(bool stringTable, params (uint AppId, Node Root)[] apps) =>
+        WriteCache(root, stringTable, apps);
+
+    /// <summary>Writes a Steam app cache in which <paramref name="appId"/> launches one Windows program.</summary>
+    /// <param name="menuChoice">Another program Steam offers in a menu.</param>
+    internal static void WriteWindowsLaunch(string steamRoot, uint appId, string executable,
+        string? menuChoice = null) =>
+        WriteCache(steamRoot, false, (appId, menuChoice is null
+            ? Launches((executable, "default", "windows"))
+            : Launches((executable, "default", "windows"), (menuChoice, "option1", "windows"))));
+
     /// <summary>Writes appinfo.vdf version 29 (key string table) or 28 (inline keys).</summary>
-    private void Write(bool stringTable, params (uint AppId, Node Root)[] apps)
+    private static void WriteCache(string steamRoot, bool stringTable, params (uint AppId, Node Root)[] apps)
     {
         var strings = new List<string>();
         var body = new MemoryStream();
@@ -150,8 +161,8 @@ public sealed class SteamAppInfoTests : IDisposable
             WriteUInt(file, (uint)strings.Count);
             foreach (var value in strings) WriteCString(file, value);
         }
-        Directory.CreateDirectory(Path.Combine(root, "appcache"));
-        File.WriteAllBytes(Path.Combine(root, "appcache", "appinfo.vdf"), file.ToArray());
+        Directory.CreateDirectory(Path.Combine(steamRoot, "appcache"));
+        File.WriteAllBytes(Path.Combine(steamRoot, "appcache", "appinfo.vdf"), file.ToArray());
     }
 
     /// <summary>
