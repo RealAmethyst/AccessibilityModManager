@@ -19,7 +19,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>2.0.19</Version>
+    <Version>2.0.20</Version>
   </PropertyGroup>
 
 </Project>
