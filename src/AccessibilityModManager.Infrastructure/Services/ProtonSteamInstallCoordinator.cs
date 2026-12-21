@@ -2,6 +2,7 @@ using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using AccessibilityModManager.Core.Interfaces;
 using AccessibilityModManager.Core.Models;
+using AccessibilityModManager.Infrastructure.Detection;
 using AccessibilityModManager.Infrastructure.Installer;
 using AccessibilityModManager.Infrastructure.Security;
 using Serilog;
@@ -119,9 +120,9 @@ public sealed class ProtonSteamInstallCoordinator(
             installed = true;
             VerifyProxiesPresent(game, launch);
 
-            var gameExe = PathSafety.CombineContained(game.InstallPath, game.Game.ExeName!.Replace('\\', '/'));
+            var steamProgram = SteamStartedProgram(game, launch);
             var plan = await steamLaunchOptions.PlanAsync(game.Game.EffectiveSteamAppId!, wrapperPath,
-                gameExe, game.InstallPath, launch, ct);
+                steamProgram, game.InstallPath, launch, ct);
             var reloadedFiles = launch.ReloadedRoot is null
                 ? new List<OwnedProtonConfigFile>()
                 : ProtonReloadedConfig.Plan(game, launch).ToList();
@@ -172,7 +173,7 @@ public sealed class ProtonSteamInstallCoordinator(
             launch.GameExecutable != game.Game.ExeName!.Replace('\\', '/'))
             throw new InvalidDataException("The update targets a different Steam game or executable.");
         if (launch.UseInstalledWineDllProxy) VerifyPreinstalledProxy(game, launch);
-        var gameExe = PathSafety.CombineContained(game.InstallPath, game.Game.ExeName!.Replace('\\', '/'));
+        var steamProgram = SteamStartedProgram(game, launch);
         // The new release may start differently. Keep the user's own options and replace only
         // the manager's text, which also restores it if the user removed it.
         var userOptions = state.Plan.UserOptions(current);
@@ -221,7 +222,7 @@ public sealed class ProtonSteamInstallCoordinator(
         }
         if (releasesReloadedFiles) reloadedFiles = [];
         VerifyProxiesPresent(game, launch);
-        var nextPlan = SteamLaunchOptionsPlan.Create(userOptions, wrapperPath, gameExe,
+        var nextPlan = SteamLaunchOptionsPlan.Create(userOptions, wrapperPath, steamProgram,
             game.InstallPath, launch) with
         {
             AppWasPresent = state.Plan.AppWasPresent || userOptions is not null
@@ -333,6 +334,30 @@ public sealed class ProtonSteamInstallCoordinator(
             string.IsNullOrWhiteSpace(game.SteamRootPath) || !Directory.Exists(game.SteamRootPath) ||
             string.IsNullOrWhiteSpace(game.ProtonPrefixPath) || !Directory.Exists(game.ProtonPrefixPath))
             throw new InvalidOperationException("Proton setup needs a detected Steam game, its prefix, and a matching Proton release.");
+    }
+
+    /// <summary>
+    /// The program the launch wrapper looks for in Steam's command. It is normally the game
+    /// executable, but Steam can start a publisher launcher that then starts the game. When no
+    /// launch entry in Steam's app cache names the game executable, and one Windows program in
+    /// the game folder is the default, that program is the one.
+    /// Only "direct" setups use it: they leave Steam's command as it is, and the game inherits
+    /// their environment from the launcher. A replacing launcher is given the path of the program
+    /// it replaces and expects the game itself, so it keeps the game executable.
+    /// </summary>
+    private string SteamStartedProgram(GameInstall game, ProtonLaunchConfig launch)
+    {
+        var catalogExe = game.Game.ExeName!.Replace('\\', '/');
+        var gameExe = PathSafety.CombineContained(game.InstallPath, catalogExe);
+        if (launch.LaunchMode != "direct" || game.SteamRootPath is null) return gameExe;
+        var started = SteamAppInfo.LaunchExecutable(
+            game.SteamRootPath, game.Game.EffectiveSteamAppId!, unlessListed: catalogExe);
+        if (started is null || started.Split('/').Any(part => part is "" or "." or "..")) return gameExe;
+        var path = PathSafety.CombineContained(game.InstallPath, started);
+        if (PeImage.Read(path) is null) return gameExe;
+        logger.Information("Steam starts {Program} for {GameId}, not {GameExecutable}; the launch setup follows Steam",
+            started, game.Game.GameId, game.Game.ExeName);
+        return path;
     }
 
     /// <summary>Checks a loader that was beside the game before the mod; the mod never owns it.</summary>

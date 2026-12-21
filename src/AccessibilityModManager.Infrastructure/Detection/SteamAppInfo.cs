@@ -22,7 +22,11 @@ public static class SteamAppInfo
     private const long MaxFileBytes = 512L * 1024 * 1024;
     private const int MaxDepth = 32;
 
-    public static string? LaunchExecutable(string steamRoot, string appId)
+    /// <param name="unlessListed">
+    /// A game-relative program. When any of the game's launch entries names it, including the extra
+    /// choices Steam offers in a menu, the result is null.
+    /// </param>
+    public static string? LaunchExecutable(string steamRoot, string appId, string? unlessListed = null)
     {
         if (!uint.TryParse(appId, out var wanted) || wanted == 0) return null;
         var shards = Path.Combine(steamRoot, "appcache", "appinfo");
@@ -35,8 +39,8 @@ public static class SteamAppInfo
             if (!info.Exists || info.Length > MaxFileBytes) return null;
             var data = File.ReadAllBytes(path);
             return data.Length >= 4 && BinaryPrimitives.ReadUInt32LittleEndian(data) == Version2A
-                ? FindInShard(data, wanted)
-                : Find(data, wanted);
+                ? FindInShard(data, wanted, unlessListed)
+                : Find(data, wanted, unlessListed);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
                                    ArgumentException or IndexOutOfRangeException or FormatException)
@@ -45,7 +49,7 @@ public static class SteamAppInfo
         }
     }
 
-    internal static string? Find(byte[] data, uint wanted)
+    internal static string? Find(byte[] data, uint wanted, string? unlessListed = null)
     {
         var magic = BinaryPrimitives.ReadUInt32LittleEndian(data);
         if (magic is not (Version27 or Version28 or Version29)) return null;
@@ -69,7 +73,7 @@ public static class SteamAppInfo
             {
                 var position = offset + 8 + header;
                 var root = ReadObject(data, ref position, strings, 0);
-                return SingleWindowsLaunch(root);
+                return SingleWindowsLaunch(root, unlessListed);
             }
             offset += 8 + (int)size;
         }
@@ -97,7 +101,7 @@ public static class SteamAppInfo
     /// the start of the data, the data's size and the size of the entry's remaining fields. Each
     /// data entry is a 20-byte SHA-1 of the binary VDF followed by that VDF.
     /// </summary>
-    internal static string? FindInShard(byte[] data, uint wanted)
+    internal static string? FindInShard(byte[] data, uint wanted, string? unlessListed = null)
     {
         if (data.Length < ShardHeaderBytes || BinaryPrimitives.ReadUInt32LittleEndian(data) != Version2A) return null;
         uint Header(int field) => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(8 + field * 4));
@@ -127,14 +131,14 @@ public static class SteamAppInfo
                 var root = ReadObject(data, ref position, strings, 0);
                 if (position != dataStart + offset + size)
                     throw new FormatException("Steam app cache shard entry has an unexpected size.");
-                return SingleWindowsLaunch(root);
+                return SingleWindowsLaunch(root, unlessListed);
             }
             entry += ShardEntryBytes + summary;
         }
         return null;
     }
 
-    private static string? SingleWindowsLaunch(Dictionary<string, object> root)
+    private static string? SingleWindowsLaunch(Dictionary<string, object> root, string? unlessListed)
     {
         if (Child(Child(Child(root, "appinfo"), "config"), "launch") is not { } launch) return null;
         // Steam writes "none" for a launch entry whose type was left unspecified. It starts such
@@ -146,6 +150,8 @@ public static class SteamAppInfo
             if (entry.GetValueOrDefault("executable") is not string executable ||
                 string.IsNullOrWhiteSpace(executable))
                 continue;
+            executable = executable.Replace('\\', '/').TrimStart('/');
+            if (executable.Equals(unlessListed, StringComparison.OrdinalIgnoreCase)) return null;
             var type = entry.GetValueOrDefault("type") as string;
             var config = Child(entry, "config");
             var osList = config?.GetValueOrDefault("oslist") as string;
@@ -156,7 +162,7 @@ public static class SteamAppInfo
                 !string.IsNullOrEmpty(osList) &&
                 !osList.Split(',').Any(os => os.Trim().Equals("windows", StringComparison.OrdinalIgnoreCase)))
                 continue;
-            executables.Add(executable.Replace('\\', '/').TrimStart('/'));
+            executables.Add(executable);
         }
         var chosen = defaults.Count > 0 ? defaults : unspecified;
         return chosen.Count == 1 ? chosen.Single() : null;
