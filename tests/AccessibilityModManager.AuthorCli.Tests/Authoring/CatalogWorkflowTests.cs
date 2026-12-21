@@ -288,6 +288,216 @@ public sealed class CatalogWorkflowTests
             CatalogFixture.WithLifecycleScript(snapshot, CatalogFixture.PrimaryGameId, slot, null));
     }
 
+    [Fact]
+    public void SetLifecycleScript_accepts_valid_linux_checks_on_pre_install()
+    {
+        var workflow = new CatalogWorkflow();
+        var original = CatalogFixture.CreateCompleteIndex();
+        var snapshot = CatalogFixture.Clone(original)!;
+        var script = CatalogFixture.CheckOnlyPreInstallScript([CatalogFixture.CompleteInstallCheck()]);
+
+        var changed = workflow.SetLifecycleScript(original, CatalogFixture.PrimaryGameId, LifecycleSlot.PreInstall, script);
+
+        AssertMutation(
+            original,
+            snapshot,
+            changed,
+            CatalogFixture.WithLifecycleScript(snapshot, CatalogFixture.PrimaryGameId, LifecycleSlot.PreInstall, script));
+    }
+
+    [Theory]
+    [InlineData(LifecycleSlot.PostInstall)]
+    [InlineData(LifecycleSlot.PostUninstall)]
+    public void SetLifecycleScript_refuses_linux_checks_outside_pre_install(LifecycleSlot slot)
+    {
+        var workflow = new CatalogWorkflow();
+        var original = CatalogFixture.CreateCompleteIndex();
+        var snapshot = CatalogFixture.Clone(original)!;
+        var script = CatalogFixture.CheckOnlyPreInstallScript([CatalogFixture.CompleteInstallCheck()]);
+
+        AssertRejectsWithoutMutation(
+            original,
+            snapshot,
+            () => workflow.SetLifecycleScript(original, CatalogFixture.PrimaryGameId, slot, script),
+            "linuxChecks belong to a preInstall script.");
+    }
+
+    [Fact]
+    public void SetLifecycleScript_refuses_linux_checks_on_a_script_that_needs_admin()
+    {
+        var workflow = new CatalogWorkflow();
+        var original = CatalogFixture.CreateCompleteIndex();
+        var snapshot = CatalogFixture.Clone(original)!;
+        var checkOnly = CatalogFixture.CheckOnlyPreInstallScript([CatalogFixture.CompleteInstallCheck()]);
+        var script = new LifecycleScript
+        {
+            Executable = checkOnly.Executable,
+            NeedsAdmin = true,
+            What = checkOnly.What,
+            Why = checkOnly.Why,
+            Modifies = checkOnly.Modifies,
+            LinuxChecks = checkOnly.LinuxChecks
+        };
+
+        AssertRejectsWithoutMutation(
+            original,
+            snapshot,
+            () => workflow.SetLifecycleScript(original, CatalogFixture.PrimaryGameId, LifecycleSlot.PreInstall, script),
+            "needs admin rights");
+    }
+
+    [Theory]
+    [InlineData("requiredFile", "bin/ff7.exe", "0123", "Update the game.", "64-character SHA-256")]
+    [InlineData("requiredFile", "bin/ff7.exe", "zz23456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "Update the game.", "64-character SHA-256")]
+    [InlineData("requiredFile", "bin/ff7.exe", null, "Update the game.", "at least one SHA-256")]
+    [InlineData("requiredFile", "bin/ff7.exe", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "", "message of at most 500")]
+    [InlineData("requiredFile", "bin\\ff7.exe", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "Update the game.", "safe game-relative path")]
+    [InlineData("requiredFile", "../ff7.exe", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "Update the game.", "safe game-relative path")]
+    [InlineData("requiredFile", "/bin/ff7.exe", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "Update the game.", "safe game-relative path")]
+    [InlineData("fileExists", "bin/ff7.exe", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "Update the game.", "'requiredFile' or 'absentOrMatches'")]
+    public void SetLifecycleScript_refuses_invalid_linux_checks(
+        string type, string path, string? sha256, string message, string expectedFragment)
+    {
+        var workflow = new CatalogWorkflow();
+        var original = CatalogFixture.CreateCompleteIndex();
+        var snapshot = CatalogFixture.Clone(original)!;
+        var check = new InstallCheck
+        {
+            Type = type,
+            Path = path,
+            Sha256 = sha256 is null ? [] : [sha256],
+            Message = message
+        };
+        var script = CatalogFixture.CheckOnlyPreInstallScript([check]);
+
+        AssertRejectsWithoutMutation(
+            original,
+            snapshot,
+            () => workflow.SetLifecycleScript(original, CatalogFixture.PrimaryGameId, LifecycleSlot.PreInstall, script),
+            expectedFragment);
+    }
+
+    [Fact]
+    public void SetLifecycleScript_refuses_a_linux_check_message_over_500_characters()
+    {
+        var workflow = new CatalogWorkflow();
+        var original = CatalogFixture.CreateCompleteIndex();
+        var snapshot = CatalogFixture.Clone(original)!;
+        var tooLong = new InstallCheck
+        {
+            Type = "absentOrMatches",
+            Path = "winhttp.dll",
+            Message = new string('a', 501)
+        };
+
+        AssertRejectsWithoutMutation(
+            original,
+            snapshot,
+            () => workflow.SetLifecycleScript(
+                original,
+                CatalogFixture.PrimaryGameId,
+                LifecycleSlot.PreInstall,
+                CatalogFixture.CheckOnlyPreInstallScript([tooLong])),
+            "message of at most 500");
+    }
+
+    [Fact]
+    public void SetLifecycleScript_refuses_an_empty_or_oversized_linux_check_list()
+    {
+        var workflow = new CatalogWorkflow();
+        var original = CatalogFixture.CreateCompleteIndex();
+        var snapshot = CatalogFixture.Clone(original)!;
+
+        AssertRejectsWithoutMutation(
+            original,
+            snapshot,
+            () => workflow.SetLifecycleScript(
+                original,
+                CatalogFixture.PrimaryGameId,
+                LifecycleSlot.PreInstall,
+                CatalogFixture.CheckOnlyPreInstallScript([])),
+            "1 to 64 checks");
+        AssertRejectsWithoutMutation(
+            original,
+            snapshot,
+            () => workflow.SetLifecycleScript(
+                original,
+                CatalogFixture.PrimaryGameId,
+                LifecycleSlot.PreInstall,
+                CatalogFixture.CheckOnlyPreInstallScript(
+                    Enumerable.Range(0, 65).Select(_ => CatalogFixture.CompleteInstallCheck()).ToList())),
+            "1 to 64 checks");
+    }
+
+    [Fact]
+    public void AddLinuxCheck_appends_to_the_pre_install_script_and_keeps_its_other_fields()
+    {
+        var workflow = new CatalogWorkflow();
+        var first = CatalogFixture.CompleteInstallCheck();
+        var original = CatalogFixture.WithCheckOnlyPreInstall([first]);
+        var snapshot = CatalogFixture.Clone(original)!;
+        var second = new InstallCheck { Type = "absentOrMatches", Path = "winhttp.dll", Message = "Remove the other loader." };
+
+        var changed = workflow.AddLinuxCheck(original, CatalogFixture.PrimaryGameId, second);
+
+        AssertMutation(
+            original,
+            snapshot,
+            changed,
+            CatalogFixture.WithLifecycleScript(
+                snapshot,
+                CatalogFixture.PrimaryGameId,
+                LifecycleSlot.PreInstall,
+                CatalogFixture.CheckOnlyPreInstallScript([first, second])));
+    }
+
+    [Fact]
+    public void AddLinuxCheck_refuses_a_game_without_a_pre_install_script_or_an_invalid_check()
+    {
+        var workflow = new CatalogWorkflow();
+        var withoutScript = CatalogFixture.WithLifecycleScript(
+            CatalogFixture.CreateCompleteIndex(), CatalogFixture.PrimaryGameId, LifecycleSlot.PreInstall, null);
+        AssertRejectsWithoutMutation(
+            withoutScript,
+            CatalogFixture.Clone(withoutScript)!,
+            () => workflow.AddLinuxCheck(withoutScript, CatalogFixture.PrimaryGameId, CatalogFixture.CompleteInstallCheck()),
+            "has no pre-install script");
+
+        var adminScript = CatalogFixture.CreateCompleteIndex();
+        AssertRejectsWithoutMutation(
+            adminScript,
+            CatalogFixture.Clone(adminScript)!,
+            () => workflow.AddLinuxCheck(adminScript, CatalogFixture.PrimaryGameId, CatalogFixture.CompleteInstallCheck()),
+            "needs admin rights");
+    }
+
+    [Fact]
+    public void RemoveLinuxCheck_removes_by_number_and_leaves_no_list_after_the_last()
+    {
+        var workflow = new CatalogWorkflow();
+        var first = CatalogFixture.CompleteInstallCheck();
+        var second = new InstallCheck { Type = "absentOrMatches", Path = "winhttp.dll", Message = "Remove the other loader." };
+        var original = CatalogFixture.WithCheckOnlyPreInstall([first, second]);
+
+        var oneLeft = workflow.RemoveLinuxCheck(original, CatalogFixture.PrimaryGameId, 1);
+        CatalogFixture.AssertJsonEquivalent(CatalogFixture.WithCheckOnlyPreInstall([second]), oneLeft);
+
+        var noneLeft = workflow.RemoveLinuxCheck(oneLeft, CatalogFixture.PrimaryGameId, 1);
+        CatalogFixture.AssertJsonEquivalent(CatalogFixture.WithCheckOnlyPreInstall(), noneLeft);
+        Assert.Null(noneLeft.Games.Single(game => game.GameId == CatalogFixture.PrimaryGameId).DefaultPreInstall!.LinuxChecks);
+
+        AssertRejectsWithoutMutation(
+            original,
+            CatalogFixture.Clone(original)!,
+            () => workflow.RemoveLinuxCheck(original, CatalogFixture.PrimaryGameId, 3),
+            "Check 3 was not found");
+        AssertRejectsWithoutMutation(
+            noneLeft,
+            CatalogFixture.Clone(noneLeft)!,
+            () => workflow.RemoveLinuxCheck(noneLeft, CatalogFixture.PrimaryGameId, 1),
+            "has no Linux checks");
+    }
+
     private static void AssertMutation(
         PluginRepoIndex original,
         PluginRepoIndex snapshot,
@@ -374,7 +584,8 @@ public sealed class CatalogWorkflowTests
                 [typeof(GitHubReleaseVersionDiscovery)] = CompleteGitHubReleaseVersionDiscovery(),
                 [typeof(GitHubReleaseAssetVersionDiscovery)] = CompleteGitHubReleaseAssetVersionDiscovery(),
                 [typeof(StaticVersionDiscovery)] = CompleteStaticVersionDiscovery(),
-                [typeof(LifecycleScript)] = CompleteLifecycleScript("scripts/coverage.ps1"),
+                [typeof(LifecycleScript)] = WithCoverageFields(CompleteLifecycleScript("scripts/coverage.ps1"), """{"linuxChecks":[{"type":"requiredFile","path":"ff7.exe","sha256":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],"message":"Update the game, then install again."}]}"""),
+                [typeof(InstallCheck)] = CompleteInstallCheck(),
                 [typeof(ModRelease)] = WithCoverageFields(CompleteRelease(PrimaryGameId), """{"targetPlatform":"windows","linuxPackage":{"targetPlatform":"linux","packageUrl":"https://example.org/linux.zip","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"""),
                 [typeof(CompatibilityInfo)] = CompleteCompatibility(),
                 [typeof(PatreonGate)] = CompletePatreonGate(),
@@ -714,6 +925,37 @@ public sealed class CatalogWorkflowTests
 
         internal static LifecycleScript ReplacementLifecycleScript() =>
             CompleteLifecycleScript("scripts/replacement.ps1");
+
+        internal const string GameProgramSha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+        internal static InstallCheck CompleteInstallCheck() =>
+            new()
+            {
+                Type = "requiredFile",
+                Path = "bin/ff7.exe",
+                Sha256 = [GameProgramSha256],
+                Message = "This mod needs the current game version. Update the game, then install again."
+            };
+
+        /// <summary>A pre-install script that only checks files, so it may declare Linux checks.</summary>
+        internal static LifecycleScript CheckOnlyPreInstallScript(List<InstallCheck>? linuxChecks = null) =>
+            new()
+            {
+                Executable = "scripts/check-version.ps1",
+                FailureFatal = true,
+                What = "Check the game version.",
+                Why = "The mod supports one game version.",
+                Modifies = "Nothing.",
+                LinuxChecks = linuxChecks,
+                RunOnUpdate = true
+            };
+
+        internal static PluginRepoIndex WithCheckOnlyPreInstall(List<InstallCheck>? linuxChecks = null) =>
+            WithLifecycleScript(
+                CreateCompleteIndex(),
+                PrimaryGameId,
+                LifecycleSlot.PreInstall,
+                CheckOnlyPreInstallScript(linuxChecks));
 
         internal static ModRelease CompleteRelease(string gameId) =>
             new()

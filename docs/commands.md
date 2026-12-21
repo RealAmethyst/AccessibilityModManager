@@ -62,8 +62,11 @@ See [Dependencies](dependencies.md) for installation methods, pinning, and bundl
 - `script show`: inspect `GAME-ID SLOT`.
 - `script set`: replace `GAME-ID SLOT --input FILE`.
 - `script clear`: remove `GAME-ID SLOT`.
+- `script check list`: show the Linux checks of `GAME-ID`'s pre-install script, numbered from 1.
+- `script check add`: append a Linux check to `GAME-ID`'s pre-install script. Required: `--kind required-file|absent-or-matches --path GAME-RELATIVE-PATH --message TEXT`. Repeatable: `--sha256 DIGEST` and `--hash-file FILE`, which computes the digest of a local file without uploading or copying it.
+- `script check remove`: remove check `GAME-ID NUMBER`. Removing the last check leaves no `linuxChecks`.
 
-Slots are `pre-install`, `post-install`, and `post-uninstall`. See [Lifecycle scripts](scripts.md) for every field and bundling requirements.
+Slots are `pre-install`, `post-install`, and `post-uninstall`. Linux checks belong only to the pre-install slot, and the game must already have a pre-install script. `script set` and `script check` refuse checks that break the rules. See [Lifecycle scripts](scripts.md) for every field, the Linux check rules, and bundling requirements.
 
 ## Package commands
 

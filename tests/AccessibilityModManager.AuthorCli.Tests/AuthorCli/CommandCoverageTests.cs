@@ -13,7 +13,7 @@ public sealed class CommandCoverageTests
             ["author"] = ["show", "set"],
             ["game"] = ["repo", "patron-access", "list", "show", "add", "update", "remove"],
             ["dependency"] = ["list", "show", "set", "remove", "presets", "apply-preset"],
-            ["script"] = ["show", "set", "clear"],
+            ["script"] = ["show", "set", "clear", "check", "check list", "check add", "check remove"],
             ["package"] = ["build", "validate", "hash"],
             ["release"] = ["list", "show", "add", "edit", "remove", "upload", "publish"],
             ["index"] = ["show", "validate", "reconcile", "save", "membership", "publish"],

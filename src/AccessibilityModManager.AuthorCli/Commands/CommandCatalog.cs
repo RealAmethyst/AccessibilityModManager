@@ -84,6 +84,10 @@ public static class CommandCatalog
         "script show" => CatalogArguments(path, "sample-game pre-install"),
         "script set" => InputWithArgument(path, "sample-game pre-install", "script.json"),
         "script clear" => CatalogArguments(path, "sample-game pre-install"),
+        "script check" => Help(path),
+        "script check list" => CatalogArguments(path, "sample-game"),
+        "script check add" => $"amm-author {path} sample-game --kind required-file --path Game.exe --hash-file \"C:\\Games\\Sample\\Game.exe\" --message \"This mod needs game version 1.2. Update the game, then install again.\" --project \"C:\\Mods\\Sample\"",
+        "script check remove" => CatalogArguments(path, "sample-game 1"),
 
         "package" => Help(path),
         "package build" => $"amm-author {path} --source \"C:\\Mods\\Sample\\Files\" --game sample-game --version 1.0.0 --output \"C:\\Packages\\sample.zip\" --project \"C:\\Mods\\Sample\"",

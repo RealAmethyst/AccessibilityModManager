@@ -55,7 +55,7 @@ public sealed class ManifestParser
                 "Proton packages cannot run Windows lifecycle scripts through the Linux host. " +
                 "Bundle loader files in the package and declare runtime setup in protonLaunch.");
 
-        ValidateLinuxChecks(manifest);
+        ValidateLinuxChecks(manifest.PreInstall, manifest.PostInstall, manifest.PostUninstall);
         ValidateActions(manifest);
         ValidateVerifyRules(manifest);
         foreach (var dependency in manifest.Dependencies)
@@ -172,12 +172,17 @@ public sealed class ManifestParser
             throw new InvalidOperationException("A non-legacy Windows Desktop Runtime needs its official installer SHA-512.");
     }
 
-    private static void ValidateLinuxChecks(Manifest manifest)
+    /// <summary>
+    /// The rules for lifecycle scripts' linuxChecks. Authoring tools apply them when a script is
+    /// saved, so bad checks are refused then rather than when a release built from it installs.
+    /// </summary>
+    public static void ValidateLinuxChecks(
+        LifecycleScript? preInstall, LifecycleScript? postInstall, LifecycleScript? postUninstall)
     {
-        if (manifest.PostInstall?.LinuxChecks is not null || manifest.PostUninstall?.LinuxChecks is not null)
+        if (postInstall?.LinuxChecks is not null || postUninstall?.LinuxChecks is not null)
             throw new InvalidOperationException("linuxChecks belong to a preInstall script.");
-        if (manifest.PreInstall?.LinuxChecks is not { } checks) return;
-        if (manifest.PreInstall.NeedsAdmin)
+        if (preInstall?.LinuxChecks is not { } checks) return;
+        if (preInstall.NeedsAdmin)
             throw new InvalidOperationException(
                 "A preInstall script that needs admin rights does more than check files, so it cannot declare linuxChecks.");
         if (checks.Count is 0 or > 64)

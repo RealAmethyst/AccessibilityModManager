@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AccessibilityModManager.Core.Models;
 using AccessibilityModManager.Infrastructure.Security;
+using AccessibilityModManager.Infrastructure.Services;
 
 namespace AccessibilityModManager.Authoring.Workflows;
 
@@ -191,7 +192,7 @@ public sealed class CatalogWorkflow
         ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
         ArgumentNullException.ThrowIfNull(script);
 
-        ValidateLifecycleScript(script);
+        ValidateLifecycleScript(slot, script);
 
         var clone = DeepClone(index);
         var gameIndex = FindUniqueGameIndex(clone.Games, gameId);
@@ -207,6 +208,49 @@ public sealed class CatalogWorkflow
         var clone = DeepClone(index);
         var gameIndex = FindUniqueGameIndex(clone.Games, gameId);
         clone.Games[gameIndex] = CopyGameWithLifecycle(clone.Games[gameIndex], slot, null);
+        return clone;
+    }
+
+    public PluginRepoIndex AddLinuxCheck(PluginRepoIndex index, string gameId, InstallCheck check)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
+        ArgumentNullException.ThrowIfNull(check);
+
+        var clone = DeepClone(index);
+        var gameIndex = FindUniqueGameIndex(clone.Games, gameId);
+        var preInstall = RequirePreInstall(clone.Games[gameIndex]);
+        var script = CopyScriptWithLinuxChecks(preInstall, [.. preInstall.LinuxChecks ?? [], DeepClone(check)]);
+        ValidateLifecycleScript(LifecycleSlot.PreInstall, script);
+        clone.Games[gameIndex] = CopyGameWithLifecycle(clone.Games[gameIndex], LifecycleSlot.PreInstall, script);
+        return clone;
+    }
+
+    /// <summary>Removes the check at a 1-based position. Removing the last one leaves no linuxChecks.</summary>
+    public PluginRepoIndex RemoveLinuxCheck(PluginRepoIndex index, string gameId, int number)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
+
+        var clone = DeepClone(index);
+        var gameIndex = FindUniqueGameIndex(clone.Games, gameId);
+        var game = clone.Games[gameIndex];
+        var preInstall = RequirePreInstall(game);
+        var checks = preInstall.LinuxChecks ?? [];
+        if (number < 1 || number > checks.Count)
+        {
+            throw new InvalidOperationException(checks.Count switch
+            {
+                0 => $"The pre-install script for '{game.GameId}' has no Linux checks.",
+                1 => $"Check {number} was not found. The pre-install script for '{game.GameId}' has 1 Linux check.",
+                _ => $"Check {number} was not found. The pre-install script for '{game.GameId}' has {checks.Count} Linux checks."
+            });
+        }
+
+        var remaining = checks.Where((_, position) => position != number - 1).ToList();
+        var script = CopyScriptWithLinuxChecks(preInstall, remaining.Count == 0 ? null : remaining);
+        ValidateLifecycleScript(LifecycleSlot.PreInstall, script);
+        clone.Games[gameIndex] = CopyGameWithLifecycle(game, LifecycleSlot.PreInstall, script);
         return clone;
     }
 
@@ -459,13 +503,36 @@ public sealed class CatalogWorkflow
         EnsureRequiredText(dependency.Type, $"Dependency '{dependency.Id}' type");
     }
 
-    private static void ValidateLifecycleScript(LifecycleScript script)
+    private static void ValidateLifecycleScript(LifecycleSlot slot, LifecycleScript script)
     {
         EnsureRequiredText(script.Executable, "Lifecycle script executable");
         EnsureRequiredText(script.What, "Lifecycle script what");
         EnsureRequiredText(script.Why, "Lifecycle script why");
         EnsureRequiredText(script.Modifies, "Lifecycle script modifies");
+        ManifestParser.ValidateLinuxChecks(
+            slot == LifecycleSlot.PreInstall ? script : null,
+            slot == LifecycleSlot.PostInstall ? script : null,
+            slot == LifecycleSlot.PostUninstall ? script : null);
     }
+
+    private static LifecycleScript RequirePreInstall(GameDefinition game) =>
+        game.DefaultPreInstall
+        ?? throw new InvalidOperationException($"Game '{game.GameId}' has no pre-install script.");
+
+    private static LifecycleScript CopyScriptWithLinuxChecks(LifecycleScript script, List<InstallCheck>? linuxChecks) =>
+        new()
+        {
+            Executable = script.Executable,
+            NeedsAdmin = script.NeedsAdmin,
+            FailureFatal = script.FailureFatal,
+            What = script.What,
+            Why = script.Why,
+            Modifies = script.Modifies,
+            LinuxChecks = linuxChecks,
+            InstallToGameFolder = script.InstallToGameFolder,
+            RunOnUpdate = script.RunOnUpdate,
+            RunFromGameFolder = script.RunFromGameFolder
+        };
 
     private static void ValidateRelease(
         PluginRepoIndex index,

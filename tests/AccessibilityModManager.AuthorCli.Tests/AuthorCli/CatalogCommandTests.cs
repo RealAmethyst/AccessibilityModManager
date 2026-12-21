@@ -281,6 +281,214 @@ public sealed class CatalogCommandTests : IDisposable
         AssertNoLock(projectPath);
     }
 
+    [Fact]
+    public async Task Script_check_add_list_and_remove_round_trip_through_the_pre_install_script()
+    {
+        var initial = CatalogWorkflowTests.CatalogFixture.WithCheckOnlyPreInstall();
+        var projectPath = CreateProject(initial);
+        var gameId = CatalogWorkflowTests.CatalogFixture.PrimaryGameId;
+        var required = CatalogWorkflowTests.CatalogFixture.CompleteInstallCheck();
+        var absent = new InstallCheck
+        {
+            Type = "absentOrMatches",
+            Path = "winhttp.dll",
+            Message = "Remove the other mod loader, then install again."
+        };
+
+        var addRequired = await InvokeAsync(projectPath, string.Empty, WithProject(
+            projectPath, "script", "check", "add", gameId,
+            "--kind", "required-file",
+            "--path", required.Path,
+            "--sha256", required.Sha256[0].ToUpperInvariant(),
+            "--message", required.Message));
+        Assert.Equal((int)CliExitCode.Success, addRequired.ExitCode);
+        AssertSuccessOutcome(addRequired.Stdout);
+        AssertStatus(addRequired.Stdout, "scriptCheckAdded");
+
+        var addAbsent = await InvokeAsync(projectPath, string.Empty, WithProject(
+            projectPath, "script", "check", "add", gameId,
+            "--kind", "absent-or-matches",
+            "--path", absent.Path,
+            "--message", absent.Message));
+        Assert.Equal((int)CliExitCode.Success, addAbsent.ExitCode);
+        CatalogWorkflowTests.CatalogFixture.AssertJsonEquivalent(
+            CatalogWorkflowTests.CatalogFixture.CheckOnlyPreInstallScript([required, absent]),
+            PreInstallOf(LoadIndex(projectPath)));
+
+        var list = await InvokeAsync(projectPath, string.Empty,
+            WithProject(projectPath, "script", "check", "list", gameId));
+        Assert.Equal((int)CliExitCode.Success, list.ExitCode);
+        using (var listed = JsonDocument.Parse(list.Stdout))
+        {
+            Assert.Equal("scriptChecksListed", listed.RootElement.GetProperty("status").GetString());
+            var checks = listed.RootElement.GetProperty("value").GetProperty("checks");
+            Assert.Equal(2, checks.GetArrayLength());
+            Assert.Equal("requiredFile", checks[0].GetProperty("type").GetString());
+            Assert.Equal(required.Path, checks[0].GetProperty("path").GetString());
+            Assert.Equal(absent.Path, checks[1].GetProperty("path").GetString());
+            Assert.Contains("2 Linux checks", listed.RootElement.GetProperty("messages")[0].GetString(), StringComparison.Ordinal);
+        }
+
+        var removeFirst = await InvokeAsync(projectPath, string.Empty,
+            WithProject(projectPath, "script", "check", "remove", gameId, "1"));
+        Assert.Equal((int)CliExitCode.Success, removeFirst.ExitCode);
+        AssertStatus(removeFirst.Stdout, "scriptCheckRemoved");
+        CatalogWorkflowTests.CatalogFixture.AssertJsonEquivalent(
+            CatalogWorkflowTests.CatalogFixture.CheckOnlyPreInstallScript([absent]),
+            PreInstallOf(LoadIndex(projectPath)));
+
+        var removeLast = await InvokeAsync(projectPath, string.Empty,
+            WithProject(projectPath, "script", "check", "remove", gameId, "1"));
+        Assert.Equal((int)CliExitCode.Success, removeLast.ExitCode);
+        var saved = LoadIndex(projectPath);
+        Assert.Null(PreInstallOf(saved).LinuxChecks);
+        CatalogWorkflowTests.CatalogFixture.AssertJsonEquivalent(
+            CatalogWorkflowTests.CatalogFixture.WithGeneratedAt(initial, saved.GeneratedAt),
+            saved);
+    }
+
+    [Fact]
+    public async Task Script_check_add_hashes_local_files_and_combines_them_with_given_digests()
+    {
+        var projectPath = CreateProject(CatalogWorkflowTests.CatalogFixture.WithCheckOnlyPreInstall());
+        var gameProgram = Path.Combine(_root, "local-copy", "Game.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(gameProgram)!);
+        byte[] content = [0x4d, 0x5a, 0x90, 0x00, 0x03];
+        File.WriteAllBytes(gameProgram, content);
+        var otherVersion = Path.Combine(_root, "local-copy", "Game-1.1.exe");
+        File.WriteAllText(otherVersion, "older build");
+        var given = CatalogWorkflowTests.CatalogFixture.GameProgramSha256;
+
+        var run = await InvokeAsync(projectPath, string.Empty, WithProject(
+            projectPath, "script", "check", "add", CatalogWorkflowTests.CatalogFixture.PrimaryGameId,
+            "--kind", "required-file",
+            "--path", "Game.exe",
+            "--hash-file", gameProgram,
+            "--sha256", given,
+            "--hash-file", otherVersion,
+            "--message", "Update the game, then install again."));
+
+        Assert.Equal((int)CliExitCode.Success, run.ExitCode);
+        var check = Assert.Single(PreInstallOf(LoadIndex(projectPath)).LinuxChecks!);
+        Assert.Equal(
+            [
+                given,
+                Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(content)),
+                Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(otherVersion)))
+            ],
+            check.Sha256);
+        Assert.True(File.Exists(gameProgram));
+        Assert.Empty(Directory.EnumerateFiles(projectPath, "Game*.exe", SearchOption.AllDirectories));
+    }
+
+    [Theory]
+    [InlineData("required-file", "Game.exe", "0123", "Update the game.")]
+    [InlineData("required-file", "Game.exe", null, "Update the game.")]
+    [InlineData("required-file", "..\\Game.exe", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "Update the game.")]
+    [InlineData("absent-or-matches", "../winhttp.dll", null, "Remove the other loader.")]
+    [InlineData("absent-or-matches", "winhttp.dll", null, " ")]
+    public async Task Script_check_add_refuses_invalid_checks_without_saving(
+        string kind, string path, string? sha256, string message)
+    {
+        var projectPath = CreateProject(CatalogWorkflowTests.CatalogFixture.WithCheckOnlyPreInstall());
+        var beforeBytes = File.ReadAllBytes(IndexPath(projectPath));
+        List<string> args =
+        [
+            "script", "check", "add", CatalogWorkflowTests.CatalogFixture.PrimaryGameId,
+            "--kind", kind, "--path", path, "--message", message
+        ];
+        if (sha256 is not null)
+            args.AddRange(["--sha256", sha256]);
+
+        var run = await InvokeAsync(projectPath, string.Empty, WithProject(projectPath, [.. args]));
+
+        Assert.Equal((int)CliExitCode.Validation, run.ExitCode);
+        AssertErrorOutcome(run.Stderr, WorkflowErrorKind.Validation);
+        Assert.Equal(beforeBytes, File.ReadAllBytes(IndexPath(projectPath)));
+    }
+
+    [Fact]
+    public async Task Script_check_add_refuses_a_message_over_500_characters_and_an_unknown_kind()
+    {
+        var projectPath = CreateProject(CatalogWorkflowTests.CatalogFixture.WithCheckOnlyPreInstall());
+        var beforeBytes = File.ReadAllBytes(IndexPath(projectPath));
+        var gameId = CatalogWorkflowTests.CatalogFixture.PrimaryGameId;
+
+        var tooLong = await InvokeAsync(projectPath, string.Empty, WithProject(
+            projectPath, "script", "check", "add", gameId,
+            "--kind", "absent-or-matches", "--path", "winhttp.dll", "--message", new string('a', 501)));
+        Assert.Equal((int)CliExitCode.Validation, tooLong.ExitCode);
+        AssertErrorMessageContains(tooLong.Stderr, "at most 500 characters");
+
+        var unknownKind = await InvokeAsync(projectPath, string.Empty, WithProject(
+            projectPath, "script", "check", "add", gameId,
+            "--kind", "file-exists", "--path", "winhttp.dll", "--message", "Remove the other loader."));
+        Assert.Equal((int)CliExitCode.Usage, unknownKind.ExitCode);
+        AssertErrorOutcome(unknownKind.Stderr, WorkflowErrorKind.Usage);
+
+        Assert.Equal(beforeBytes, File.ReadAllBytes(IndexPath(projectPath)));
+    }
+
+    [Fact]
+    public async Task Script_check_add_refuses_a_pre_install_script_that_needs_admin()
+    {
+        var projectPath = CreateProject(CatalogWorkflowTests.CatalogFixture.CreateCompleteIndex());
+        var beforeBytes = File.ReadAllBytes(IndexPath(projectPath));
+        var check = CatalogWorkflowTests.CatalogFixture.CompleteInstallCheck();
+
+        var run = await InvokeAsync(projectPath, string.Empty, WithProject(
+            projectPath, "script", "check", "add", CatalogWorkflowTests.CatalogFixture.PrimaryGameId,
+            "--kind", "required-file", "--path", check.Path, "--sha256", check.Sha256[0], "--message", check.Message));
+
+        Assert.Equal((int)CliExitCode.Validation, run.ExitCode);
+        AssertErrorMessageContains(run.Stderr, "needs admin rights");
+        Assert.Equal(beforeBytes, File.ReadAllBytes(IndexPath(projectPath)));
+    }
+
+    [Fact]
+    public async Task Script_set_refuses_linux_checks_outside_the_pre_install_slot()
+    {
+        var projectPath = CreateProject(CatalogWorkflowTests.CatalogFixture.CreateCompleteIndex());
+        var beforeBytes = File.ReadAllBytes(IndexPath(projectPath));
+        var (input, _) = PreparePayload(
+            PayloadSource.File,
+            CatalogWorkflowTests.CatalogFixture.CheckOnlyPreInstallScript(
+                [CatalogWorkflowTests.CatalogFixture.CompleteInstallCheck()]));
+
+        var run = await InvokeAsync(projectPath, string.Empty, WithProject(
+            projectPath, "script", "set", CatalogWorkflowTests.CatalogFixture.PrimaryGameId,
+            SlotToken(LifecycleSlot.PostInstall), "--input", input!));
+
+        Assert.Equal((int)CliExitCode.Validation, run.ExitCode);
+        AssertErrorMessageContains(run.Stderr, "linuxChecks belong to a preInstall script.");
+        Assert.Equal(beforeBytes, File.ReadAllBytes(IndexPath(projectPath)));
+    }
+
+    [Fact]
+    public async Task Script_check_commands_report_a_game_without_a_pre_install_script()
+    {
+        var gameId = CatalogWorkflowTests.CatalogFixture.PrimaryGameId;
+        var projectPath = CreateProject(CatalogWorkflowTests.CatalogFixture.WithLifecycleScript(
+            CatalogWorkflowTests.CatalogFixture.CreateCompleteIndex(), gameId, LifecycleSlot.PreInstall, null));
+        var beforeBytes = File.ReadAllBytes(IndexPath(projectPath));
+        string[][] commands =
+        [
+            ["script", "check", "list", gameId],
+            ["script", "check", "add", gameId, "--kind", "absent-or-matches", "--path", "winhttp.dll", "--message", "Remove the other loader."],
+            ["script", "check", "remove", gameId, "1"]
+        ];
+
+        foreach (var command in commands)
+        {
+            var run = await InvokeAsync(projectPath, string.Empty, WithProject(projectPath, command));
+
+            Assert.Equal((int)CliExitCode.Validation, run.ExitCode);
+            AssertErrorMessageContains(run.Stderr, $"Game '{gameId}' has no pre-install script.");
+        }
+
+        Assert.Equal(beforeBytes, File.ReadAllBytes(IndexPath(projectPath)));
+    }
+
     public static IEnumerable<object[]> InputCommandCases()
     {
         foreach (var source in new[] { PayloadSource.File, PayloadSource.Stdin })
@@ -564,6 +772,23 @@ public sealed class CatalogCommandTests : IDisposable
     private PluginRepoIndex LoadIndex(string projectPath) => _indexFiles.Load(projectPath);
 
     private static string IndexPath(string projectPath) => Path.Combine(projectPath, "index.json");
+
+    private static LifecycleScript PreInstallOf(PluginRepoIndex index) =>
+        index.Games.Single(game => game.GameId == CatalogWorkflowTests.CatalogFixture.PrimaryGameId).DefaultPreInstall!;
+
+    private static void AssertErrorMessageContains(string stderr, string fragment)
+    {
+        using var document = JsonDocument.Parse(stderr);
+        Assert.Contains(
+            document.RootElement.GetProperty("messages").EnumerateArray(),
+            message => message.GetString()!.Contains(fragment, StringComparison.Ordinal));
+    }
+
+    private static void AssertStatus(string stdout, string expected)
+    {
+        using var document = JsonDocument.Parse(stdout);
+        Assert.Equal(expected, document.RootElement.GetProperty("status").GetString());
+    }
 
     private static string LockPath(string projectPath) => Path.Combine(projectPath, ".amm-author.lock");
 
