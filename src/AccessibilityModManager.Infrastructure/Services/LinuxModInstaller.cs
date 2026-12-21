@@ -14,15 +14,21 @@ public sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
         SteamLocalConfigLocator.Find(game.SteamRootPath
             ?? throw new InvalidOperationException("Steam did not report its installation folder."));
 
-    public static IReadOnlyList<string> FindProtonVersions(GameInstall game)
+    public static IReadOnlyList<string> FindProtonVersions(GameInstall game) =>
+        FindProtonVersions(game.SteamRootPath
+            ?? throw new InvalidOperationException("Steam did not report its installation folder."));
+
+    /// <summary>
+    /// Every Proton Steam can use: custom tools in compatibilitytools.d, and Valve's Proton builds,
+    /// which Steam installs like games into any Steam library, not only the one inside the Steam root.
+    /// </summary>
+    public static IReadOnlyList<string> FindProtonVersions(string steamRoot)
     {
-        var steamRoot = game.SteamRootPath
-            ?? throw new InvalidOperationException("Steam did not report its installation folder.");
         string[] roots =
         [
             "/usr/share/steam/compatibilitytools.d",
             Path.Combine(steamRoot, "compatibilitytools.d"),
-            Path.Combine(steamRoot, "steamapps", "common")
+            .. SteamLibraries(steamRoot).Select(library => Path.Combine(library, "steamapps", "common"))
         ];
         return roots.Where(Directory.Exists)
             .SelectMany(Directory.EnumerateDirectories)
@@ -30,6 +36,27 @@ public sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
             .Where(File.Exists)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+    }
+
+    /// <summary>The Steam root and every library listed in its libraryfolders.vdf, each once.</summary>
+    private static IEnumerable<string> SteamLibraries(string steamRoot)
+    {
+        yield return steamRoot;
+        var vdf = Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf");
+        List<string> listed;
+        try
+        {
+            listed = File.Exists(vdf) ? VdfParser.ParseLibraryFolders(File.ReadAllText(vdf)) : [];
+        }
+        catch (IOException) { yield break; }
+        catch (UnauthorizedAccessException) { yield break; }
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(steamRoot));
+        foreach (var library in listed)
+        {
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(library));
+            if (!string.Equals(full, root, StringComparison.Ordinal))
+                yield return full;
+        }
     }
 
     public async Task InstallAsync(LinuxModEntry mod, ModRelease release,
