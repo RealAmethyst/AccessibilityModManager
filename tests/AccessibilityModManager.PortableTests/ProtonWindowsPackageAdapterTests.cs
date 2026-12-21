@@ -549,6 +549,79 @@ public sealed class ProtonWindowsPackageAdapterTests : IDisposable
             "prism_orca_bridge.dll")));
     }
 
+    [Theory]
+    [InlineData("BepInEx/plugins/tolk.dll", true, true)] // Prism's own shim beside prism.dll
+    [InlineData("BepInEx/plugins/tolk.dll", false, false)] // another Tolk build
+    [InlineData("BepInEx/core/tolk.dll", true, false)] // the shim would not find this prism.dll
+    [InlineData("BepInEx/plugins/tolk.dll", true, false, true)] // an older prism.dll with another ABI
+    public async Task PrismsOwnTolkShimMayAccompanyPrism(string tolkPath, bool isShim, bool accepted,
+        bool olderPrism = false)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var (game, originalRelease, packagePath) = CreatePackage(includePrism: false);
+        var prism = File.ReadAllBytes(typeof(ProtonLoaderDetector).Assembly.Location);
+        var shim = TestPe.Dll(Machine.Amd64);
+        var tolk = isShim ? shim : TestPe.Injector(Machine.Amd64);
+        // A supported older Prism build, which the adapter serves through its own ABI adapter.
+        var olderPrismDll = TestPe.Game(Machine.Amd64);
+        using (var zip = ZipFile.Open(packagePath, ZipArchiveMode.Update))
+        {
+            WriteBinary(zip, "files/BepInEx/plugins/prism.dll", olderPrism ? olderPrismDll : prism);
+            WriteBinary(zip, "files/" + tolkPath, tolk);
+        }
+        var release = new ModRelease
+        {
+            GameId = originalRelease.GameId, PluginId = originalRelease.PluginId,
+            Version = originalRelease.Version, Channel = originalRelease.Channel,
+            TargetPlatform = ReleaseTarget.Windows,
+            Sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(packagePath)))
+        };
+        var windowsArchive = Path.Combine(root, "shim-windows.zip");
+        using (var zip = ZipFile.Open(windowsArchive, ZipArchiveMode.Create))
+        {
+            WriteBinary(zip, "dynamic/release/bin/prism.dll", prism);
+            WriteBinary(zip, "dynamic/release/bin/tolk.dll", shim);
+            Write(zip, "NOTICE", "notice");
+            Write(zip, "LICENSES/license.txt", "license");
+        }
+        var linuxArchive = Path.Combine(root, "shim-linux.zip");
+        using (var zip = ZipFile.Open(linuxArchive, ZipArchiveMode.Create))
+            foreach (var name in new[] { "prism_orca_bridge", "prism_speech_dispatcher_bridge",
+                         "prism_spiel_bridge" })
+            {
+                WriteBinary(zip, $"dynamic/release/wine/placeholders/{name}.dll", TestPe.Dll(Machine.Amd64));
+                Write(zip, $"dynamic/release/wine/{name}.dll.so", "host");
+            }
+        var bridgeRelease = new PrismBridgeRelease("9.9.9", "x64",
+            new Uri("https://example.test/prism-linux.zip"),
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(linuxArchive))),
+            new Uri("https://example.test/prism-windows.zip"),
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(windowsArchive))));
+        using var client = new HttpClient(new RoutingArchiveHandler(
+            File.ReadAllBytes(linuxArchive), File.ReadAllBytes(windowsArchive)));
+        var adapter = new ProtonWindowsPackageAdapter(logger, client,
+            Path.Combine(root, "shim-prism-cache"), bridgeRelease,
+            Convert.ToHexStringLower(SHA256.HashData(prism)),
+            tolkShimSha256: Convert.ToHexStringLower(SHA256.HashData(shim)),
+            legacyPrismDllSha256: Convert.ToHexStringLower(SHA256.HashData(olderPrismDll)));
+
+        if (!accepted)
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                adapter.PrepareAsync(game, release, packagePath, Proton()));
+            Assert.Contains("mixes Prism and Tolk", error.Message);
+            return;
+        }
+        using var adapted = await adapter.PrepareAsync(game, release, packagePath, Proton());
+        var local = await LocalProtonPackage.OpenAsync(adapted.Path, logger);
+        Assert.Contains(local.Manifest.InstallActions, action =>
+            action is CopyFileAction { Target: "BepInEx/plugins/prism_orca_bridge.dll" });
+        using var converted = ZipFile.OpenRead(adapted.Path);
+        using var content = new MemoryStream();
+        converted.GetEntry("files/" + tolkPath)!.Open().CopyTo(content);
+        Assert.Equal(tolk, content.ToArray());
+    }
+
     [Fact]
     public async Task PackagedPrismPlaceholdersAreKeptOrReplacedByThePinnedBridge()
     {
