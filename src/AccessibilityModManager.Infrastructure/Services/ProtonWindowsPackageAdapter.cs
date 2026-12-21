@@ -127,11 +127,20 @@ public sealed class ProtonWindowsPackageAdapter(
                         !IsLaunchRedirectScript(script, extracted, game.Game.ExeName, analysis.LauncherPath))))
                 throw new InvalidOperationException(
                     "This Windows release has a lifecycle script without a verified Proton equivalent.");
-            var runtimeMinimum = RequiredDotNetRuntime(proposed);
+            var (runtimeMinimum, dotNetPrograms) = RequiredDotNetRuntime(proposed);
             // The runtime loads into the game process, so it takes the game's architecture.
             if (runtimeMinimum is not null && gameMachine is not (Machine.Amd64 or Machine.I386))
                 throw new InvalidOperationException(
                     "This mod needs the Windows .NET runtime, which the manager installs only for x64 and x86 games.");
+            // A .NET program the mod starts as its own process loads the runtime of its own
+            // architecture, and only the game's is installed. x64 games keep their earlier checks.
+            if (gameMachine != Machine.Amd64)
+                foreach (var program in dotNetPrograms)
+                    if (PeImage.Read(proposed[program])?.Machine != gameMachine)
+                        throw new InvalidOperationException(
+                            $"'{program}' is a .NET program for a different architecture than the game, " +
+                            "and the manager installs the .NET runtime only for the game's. " +
+                            "A Proton release is needed for this mod.");
             (string Version, string Sha512)? runtime = runtimeMinimum is null ? null
                 : await ProtonWindowsDesktopRuntime.ResolveAsync(httpClient ?? SharedHttpClient,
                     runtimeMinimum, gameMachine, ct);
@@ -303,12 +312,16 @@ public sealed class ProtonWindowsPackageAdapter(
     /// <summary>
     /// Reads every .NET runtime configuration the mod installs and returns the newest required
     /// runtime version, or null when no shared .NET runtime is needed. Mod components load into
-    /// their host's runtime, so the newest requirement is the one the game process hosts.
+    /// their host's runtime, so the newest requirement is the one the game process hosts. Also
+    /// returns the .NET programs the mod starts as their own processes: each one's .exe, installed
+    /// beside a configuration that needs a shared runtime.
     /// </summary>
-    private static string? RequiredDotNetRuntime(IReadOnlyDictionary<string, string> proposed)
+    private static (string? Version, IReadOnlyList<string> Programs) RequiredDotNetRuntime(
+        IReadOnlyDictionary<string, string> proposed)
     {
         System.Version? required = null;
         var hosts = new List<System.Version>();
+        var programs = new List<string>();
         foreach (var (target, source) in proposed)
         {
             if (!target.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase)) continue;
@@ -332,15 +345,19 @@ public sealed class ProtonWindowsPackageAdapter(
                 version = new System.Version(version.Major, version.Minor, version.Build);
                 if (required is null || version > required) required = version;
                 // A configuration beside its own .exe starts a separate process with its own runtime.
-                if (proposed.ContainsKey(target[..^".runtimeconfig.json".Length] + ".exe"))
+                var program = target[..^".runtimeconfig.json".Length] + ".exe";
+                if (proposed.ContainsKey(program))
+                {
                     hosts.Add(version);
+                    if (!programs.Contains(program)) programs.Add(program);
+                }
             }
         }
         if (required is not null && hosts.Any(host =>
                 host.Major != required.Major || host.Minor != required.Minor))
             throw new InvalidOperationException(
                 "The mod's programs need more than one .NET runtime version. A Proton release is needed for this mod.");
-        return required?.ToString(3);
+        return (required?.ToString(3), programs);
     }
 
     /// <summary>

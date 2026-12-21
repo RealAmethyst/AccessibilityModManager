@@ -138,6 +138,77 @@ public sealed class ProtonX86GameTests : IDisposable
         Assert.Equal(new string('b', 128), launch.WindowsDesktopRuntimeSha512);
     }
 
+    [Theory]
+    [InlineData(Machine.I386, true)]
+    [InlineData(Machine.Amd64, false)]
+    public async Task X86WindowsReleaseMayStartOnlyAnX86DotNetProgram(Machine programMachine, bool accepted)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var gameDir = Path.Combine(root, "game");
+        Directory.CreateDirectory(gameDir);
+        Directory.CreateDirectory(Path.Combine(root, "prefix"));
+        File.WriteAllBytes(Path.Combine(gameDir, "FFVIII.exe"), TestPe.Game(Machine.I386));
+        var package = Path.Combine(root, "windows.zip");
+        using (var archive = ZipFile.Open(package, ZipArchiveMode.Create))
+        {
+            Write(archive, "manifest.json", """
+                {"gameId":"ff8","pluginId":"author","modVersion":"1.0.0",
+                 "installActions":[
+                   {"type":"copyFile","source":"dinput8.dll","target":"dinput8.dll"},
+                   {"type":"copyFolder","sourceDir":"Tools","targetDir":"Tools"}]}
+                """);
+            WriteBinary(archive, "files/dinput8.dll", TestPe.Dll(Machine.I386));
+            // A .NET program with its own process: an apphost .exe beside its configuration.
+            WriteBinary(archive, "files/Tools/Helper.exe", TestPe.Game(programMachine));
+            Write(archive, "files/Tools/Helper.runtimeconfig.json", """
+                {"runtimeOptions":{"tfm":"net9.0",
+                  "framework":{"name":"Microsoft.NETCore.App","version":"9.0.0"}}}
+                """);
+        }
+        var game = new GameInstall
+        {
+            Game = new GameDefinition
+            {
+                GameId = "ff8", DisplayName = "FF8", SteamAppId = "1026680", ExeName = "FFVIII.exe"
+            },
+            PluginId = "author", InstallPath = gameDir, ProtonPrefixPath = Path.Combine(root, "prefix")
+        };
+        var release = new ModRelease
+        {
+            GameId = "ff8", PluginId = "author", Version = "1.0.0", Channel = "stable",
+            TargetPlatform = ReleaseTarget.Windows,
+            Sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(package)))
+        };
+        using var client = new HttpClient(new RecordingHandler(_ => Encoding.UTF8.GetBytes(ReleaseMetadata())));
+        var adapter = new ProtonWindowsPackageAdapter(logger, client);
+
+        if (!accepted)
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                adapter.PrepareAsync(game, release, package, TestPe.Proton(root, "dinput8")));
+            Assert.Contains("'Tools/Helper.exe'", error.Message);
+            return;
+        }
+        using var adapted = await adapter.PrepareAsync(game, release, package, TestPe.Proton(root, "dinput8"));
+        var launch = (await LocalProtonPackage.OpenAsync(adapted.Path, logger)).Manifest.ProtonLaunch!;
+        Assert.Equal("9.0.23", launch.WindowsDesktopRuntimeVersion);
+        Assert.Equal(new string('b', 128), launch.WindowsDesktopRuntimeSha512);
+    }
+
+    [Fact]
+    public async Task RuntimeForAnUnreadableGameExecutableIsRefused()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var setup = CreateX86Game();
+        File.WriteAllText(Path.Combine(setup.Game.InstallPath, "FFVIII.exe"), "not a Windows program");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            setup.Coordinator.InstallAsync(setup.Game, setup.Release, setup.PackagePath));
+
+        Assert.Contains("not a readable Windows program", error.Message);
+        Assert.False(File.Exists(Path.Combine(setup.Game.InstallPath, "dinput8.dll")));
+    }
+
     [Fact]
     public async Task ProtonPackageForAnX86GameChecksTheX86Runtime()
     {
