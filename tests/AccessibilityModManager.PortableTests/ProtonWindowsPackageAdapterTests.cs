@@ -307,6 +307,53 @@ public sealed class ProtonWindowsPackageAdapterTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true, false, true, null)]
+    [InlineData(false, false, true, "Unsupported game version.")]
+    [InlineData(false, true, true, "Unsupported game version.")]
+    [InlineData(false, true, false, null)] // the script does not run on updates, so neither do its checks
+    public async Task DeclaredChecksReplaceAPreInstallScript(
+        bool supportedGame, bool update, bool runOnUpdate, string? expectedError)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var (game, original, packagePath) = CreatePackage(includePrism: false);
+        var gameHash = Convert.ToHexStringLower(SHA256.HashData(
+            File.ReadAllBytes(Path.Combine(game.InstallPath, game.Game.ExeName!))));
+        using (var archive = ZipFile.Open(packagePath, ZipArchiveMode.Update))
+        {
+            archive.GetEntry("manifest.json")!.Delete();
+            Write(archive, "manifest.json", """
+                {"gameId":"game","pluginId":"author","modVersion":"1.0.0",
+                 "installActions":[{"type":"copyFile","source":"winhttp.dll","target":"winhttp.dll"},
+                    {"type":"copyFolder","sourceDir":"BepInEx","targetDir":"BepInEx"}],
+                 "preInstall":{"executable":"files/scripts/Check.ps1","what":"check","why":"check",
+                    "modifies":"nothing","runOnUpdate":RUN_ON_UPDATE,"linuxChecks":[
+                      {"type":"requiredFile","path":"GAME_EXE","sha256":["GAME_HASH"],
+                       "message":"Unsupported game version."}]}}
+                """.Replace("RUN_ON_UPDATE", runOnUpdate ? "true" : "false").Replace("GAME_EXE", game.Game.ExeName)
+                .Replace("GAME_HASH", supportedGame ? gameHash : new string('0', 64)));
+            Write(archive, "files/scripts/Check.ps1", "throw 'must not run'");
+        }
+        var release = new ModRelease
+        {
+            GameId = original.GameId, PluginId = original.PluginId, Version = original.Version,
+            Channel = original.Channel, TargetPlatform = ReleaseTarget.Windows,
+            Sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(packagePath)))
+        };
+        var installed = update ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "winhttp.dll" } : null;
+
+        var adapter = new ProtonWindowsPackageAdapter(logger);
+        if (expectedError is not null)
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                adapter.PrepareAsync(game, release, packagePath, Proton(), installedModFiles: installed));
+            Assert.Equal(expectedError, error.Message);
+            return;
+        }
+        using var adapted = await adapter.PrepareAsync(game, release, packagePath, Proton(), installedModFiles: installed);
+        Assert.Null((await LocalProtonPackage.OpenAsync(adapted.Path, logger)).Manifest.PreInstall);
+    }
+
+    [Theory]
     [InlineData("Game.exe", true)]
     [InlineData("Other.exe", false)]
     public async Task LaunchRedirectScriptsAreReplacedByTheSteamLaunchOption(string redirected, bool accepted)

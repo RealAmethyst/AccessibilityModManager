@@ -121,12 +121,20 @@ public sealed class ProtonWindowsPackageAdapter(
             // A script that only registers the bundled launcher as the game's Windows start
             // redirect has a Proton equivalent, the Steam launch option, and so does the script
             // that removes that registration. Neither is run. Any other script is refused.
-            if (manifest.PreInstall is not null ||
+            // A pre-install script that only checks can declare its checks, which run here instead.
+            if (manifest.PreInstall is { LinuxChecks: null } ||
                 new[] { manifest.PostInstall, manifest.PostUninstall }.Any(script =>
                     script is not null && (analysis.LauncherPath is null ||
                         !IsLaunchRedirectScript(script, extracted, game.Game.ExeName, analysis.LauncherPath))))
                 throw new InvalidOperationException(
                     "This Windows release has a lifecycle script without a verified Proton equivalent.");
+            if (manifest.PreInstall?.LinuxChecks is { } checks &&
+                (installedModFiles is null || manifest.PreInstall.RunOnUpdate))
+            {
+                await InstallChecks.RunAsync(checks, game.InstallPath, installedModFiles, ct);
+                logger.Information("{Count} declared install checks passed for {PluginId}/{GameId}; {Script} was not run",
+                    checks.Count, release.PluginId, release.GameId, manifest.PreInstall.Executable);
+            }
             var (runtimeMinimum, dotNetPrograms) = RequiredDotNetRuntime(proposed);
             // The runtime loads into the game process, so it takes the game's architecture.
             if (runtimeMinimum is not null && gameMachine is not (Machine.Amd64 or Machine.I386))
@@ -202,6 +210,7 @@ public sealed class ProtonWindowsPackageAdapter(
             var node = JsonSerializer.SerializeToNode(manifest, JsonOptions)!.AsObject();
             node["targetPlatform"] = ReleaseTarget.Proton;
             node["protonLaunch"] = JsonSerializer.SerializeToNode(launch, JsonOptions);
+            node["preInstall"] = null;
             node["postInstall"] = null;
             node["postUninstall"] = null;
             node["dependencies"] = JsonSerializer.SerializeToNode(

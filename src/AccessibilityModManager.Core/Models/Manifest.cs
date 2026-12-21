@@ -129,6 +129,15 @@ public sealed class LifecycleScript
     public required string Modifies { get; init; }
 
     /// <summary>
+    /// Pre-install hook only: the same checks as this script, as data. Windows runs the script.
+    /// When the Linux manager converts the release for Proton, it performs these checks instead
+    /// and never runs the script. Declare them only for a script that changes nothing the mod
+    /// needs, and list everything it checks. The manager already requires a closed game and
+    /// installs the .NET runtime the package asks for.
+    /// </summary>
+    public List<InstallCheck>? LinuxChecks { get; init; }
+
+    /// <summary>
     /// When true, the manifest builder also emits a copyFile install action so this script
     /// lands in the game folder root permanently. The script still runs from the temp staging
     /// folder during install — the installed copy is for users who want to re-run it later
@@ -359,6 +368,22 @@ public sealed class GitHubReleaseAssetVersionDiscovery : DependencyVersionDiscov
 /// explicit kind so the editor can distinguish "intentionally pinned" from "never set".
 /// </summary>
 public sealed class StaticVersionDiscovery : DependencyVersionDiscovery;
+
+/// <summary>A check of one game file before installing. See <see cref="LifecycleScript.LinuxChecks"/>.</summary>
+public sealed class InstallCheck
+{
+    /// <summary>
+    /// "requiredFile": the file must exist and match one of <see cref="Sha256"/>.
+    /// "absentOrMatches": the file may be missing; otherwise it must match one of them, or belong
+    /// to the installed version of this mod. An empty list means it must be missing.
+    /// </summary>
+    public required string Type { get; init; }
+    /// <summary>Path below the game folder, with forward slashes. Letter case is ignored, as on Windows.</summary>
+    public required string Path { get; init; }
+    public List<string> Sha256 { get; init; } = [];
+    /// <summary>Shown to the user when the check fails, so say what to do about it.</summary>
+    public required string Message { get; init; }
+}
 
 public sealed class VerifyRule
 {

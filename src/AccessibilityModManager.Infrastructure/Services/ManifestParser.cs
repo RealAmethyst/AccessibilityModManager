@@ -55,6 +55,7 @@ public sealed class ManifestParser
                 "Proton packages cannot run Windows lifecycle scripts through the Linux host. " +
                 "Bundle loader files in the package and declare runtime setup in protonLaunch.");
 
+        ValidateLinuxChecks(manifest);
         ValidateActions(manifest);
         ValidateVerifyRules(manifest);
         foreach (var dependency in manifest.Dependencies)
@@ -169,6 +170,30 @@ public sealed class ManifestParser
             throw new InvalidOperationException("protonLaunch.windowsDesktopRuntimeSha512 requires a runtime version.");
         if (runtime is not null && runtime != ProtonWindowsDesktopRuntime.Version && runtimeHash is null)
             throw new InvalidOperationException("A non-legacy Windows Desktop Runtime needs its official installer SHA-512.");
+    }
+
+    private static void ValidateLinuxChecks(Manifest manifest)
+    {
+        if (manifest.PostInstall?.LinuxChecks is not null || manifest.PostUninstall?.LinuxChecks is not null)
+            throw new InvalidOperationException("linuxChecks belong to a preInstall script.");
+        if (manifest.PreInstall?.LinuxChecks is not { } checks) return;
+        if (manifest.PreInstall.NeedsAdmin)
+            throw new InvalidOperationException(
+                "A preInstall script that needs admin rights does more than check files, so it cannot declare linuxChecks.");
+        if (checks.Count is 0 or > 64)
+            throw new InvalidOperationException("preInstall.linuxChecks must list 1 to 64 checks.");
+        foreach (var check in checks)
+        {
+            if (check?.Type is not ("requiredFile" or "absentOrMatches"))
+                throw new InvalidOperationException("A linuxChecks type must be 'requiredFile' or 'absentOrMatches'.");
+            RequirePortableRelativePath(check.Path, "preInstall.linuxChecks.path");
+            if (check.Sha256 is null || check.Sha256.Any(hash => hash is not { Length: 64 } || !hash.All(Uri.IsHexDigit)))
+                throw new InvalidOperationException("linuxChecks sha256 must be a list of 64-character SHA-256 hex digests.");
+            if (check.Type == "requiredFile" && check.Sha256.Count == 0)
+                throw new InvalidOperationException("A requiredFile check needs at least one SHA-256.");
+            if (string.IsNullOrWhiteSpace(check.Message) || check.Message.Length > 500)
+                throw new InvalidOperationException("Each linuxChecks entry needs a message of at most 500 characters.");
+        }
     }
 
     private static void RequirePortableRelativePath(string path, string field)
