@@ -4,6 +4,8 @@ set -euo pipefail
 project_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 dotnet_bin=${DOTNET_BIN:-dotnet}
 cc_bin=${CC_BIN:-cc}
+objcopy_bin=${OBJCOPY_BIN:-objcopy}
+readelf_bin=${READELF_BIN:-readelf}
 curl_bin=${CURL_BIN:-curl}
 output_root="$project_root/publish/linux"
 dist_root="$project_root/dist"
@@ -26,6 +28,17 @@ DOTNET_BIN="$dotnet_bin" bash "$project_root/installer/linux/build-xivlauncher.s
 "$cc_bin" -std=c11 -O2 -Wall -Wextra -Werror \
     -o "$stage/manager/steam-proton-launch" \
     "$project_root/installer/linux/steam-proton-launch.c"
+# Distributions built for newer CPUs (CachyOS's x86-64-v4 packages, for example) ship C startup
+# files whose GNU property note says "x86 ISA needed: x86-64-v4". The linker copies that note into
+# the wrapper, and glibc then refuses to start it on any CPU without AVX-512, such as the Steam
+# Deck's, with "CPU ISA level is lower than required": every Proton mod fails to launch there. The
+# wrapper's own code is built for baseline x86-64, so drop the note and check nothing else asks
+# for more.
+"$objcopy_bin" --remove-section .note.gnu.property "$stage/manager/steam-proton-launch"
+if LC_ALL=C "$readelf_bin" --notes "$stage/manager/steam-proton-launch" | grep -q 'x86 ISA needed: .*x86-64-v[234]'; then
+    echo "steam-proton-launch still requires a newer CPU than baseline x86-64." >&2
+    exit 1
+fi
 chmod 755 "$stage/manager/AccessibilityModManager.LinuxApp" \
     "$stage/manager/steam-proton-launch" \
     "$stage/author/amm-author"
