@@ -506,16 +506,20 @@ public sealed class ProtonWindowsPackageAdapterTests : IDisposable
     [InlineData("BepInEx/plugins/tolk.dll", true, true)] // Prism's own shim beside prism.dll
     [InlineData("BepInEx/plugins/tolk.dll", false, false)] // another Tolk build
     [InlineData("BepInEx/core/tolk.dll", true, false)] // the shim would not find this prism.dll
-    public async Task PrismsOwnTolkShimMayAccompanyPrism(string tolkPath, bool isShim, bool accepted)
+    [InlineData("BepInEx/plugins/tolk.dll", true, false, true)] // an older prism.dll with another ABI
+    public async Task PrismsOwnTolkShimMayAccompanyPrism(string tolkPath, bool isShim, bool accepted,
+        bool olderPrism = false)
     {
         if (!OperatingSystem.IsLinux()) return;
         var (game, originalRelease, packagePath) = CreatePackage(includePrism: false);
         var prism = File.ReadAllBytes(typeof(ProtonLoaderDetector).Assembly.Location);
         var shim = TestPe.Dll(Machine.Amd64);
         var tolk = isShim ? shim : TestPe.Injector(Machine.Amd64);
+        // A supported older Prism build, which the adapter serves through its own ABI adapter.
+        var olderPrismDll = TestPe.Game(Machine.Amd64);
         using (var zip = ZipFile.Open(packagePath, ZipArchiveMode.Update))
         {
-            WriteBinary(zip, "files/BepInEx/plugins/prism.dll", prism);
+            WriteBinary(zip, "files/BepInEx/plugins/prism.dll", olderPrism ? olderPrismDll : prism);
             WriteBinary(zip, "files/" + tolkPath, tolk);
         }
         var release = new ModRelease
@@ -551,7 +555,8 @@ public sealed class ProtonWindowsPackageAdapterTests : IDisposable
         var adapter = new ProtonWindowsPackageAdapter(logger, client,
             Path.Combine(root, "shim-prism-cache"), bridgeRelease,
             Convert.ToHexStringLower(SHA256.HashData(prism)),
-            tolkShimSha256: Convert.ToHexStringLower(SHA256.HashData(shim)));
+            tolkShimSha256: Convert.ToHexStringLower(SHA256.HashData(shim)),
+            legacyPrismDllSha256: Convert.ToHexStringLower(SHA256.HashData(olderPrismDll)));
 
         if (!accepted)
         {
