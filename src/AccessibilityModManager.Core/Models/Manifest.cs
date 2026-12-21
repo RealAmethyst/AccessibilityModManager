@@ -84,8 +84,15 @@ public sealed class ProtonLaunchConfig
     public bool UseInstalledWineDllProxy { get; init; }
     /// <summary>Use a matching proxy from a pinned, game-relative ZIP dependency in this manifest.</summary>
     public bool WineDllProxyFromDependency { get; init; }
+    /// <summary>
+    /// Windows Desktop Runtime installed in the game's prefix, for the architecture of
+    /// <see cref="GameExecutable"/> (x64 or x86), because the runtime loads into the game process.
+    /// </summary>
     public string? WindowsDesktopRuntimeVersion { get; init; }
-    /// <summary>Official Windows Desktop Runtime installer SHA-512. Required except for legacy 9.0.20 packages.</summary>
+    /// <summary>
+    /// Official Windows Desktop Runtime installer SHA-512 for the game's architecture. Required
+    /// except for legacy x64 9.0.20 packages.
+    /// </summary>
     public string? WindowsDesktopRuntimeSha512 { get; init; }
     /// <summary>Relative loader root for a Reloaded II launcher managed inside this prefix.</summary>
     public string? ReloadedRoot { get; init; }

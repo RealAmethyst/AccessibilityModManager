@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -14,6 +15,9 @@ public sealed record ProtonContext(
 /// <summary>
 /// Installs a hash-pinned Windows Desktop Runtime inside one game's Proton prefix as the ordinary
 /// Unix user. The host Linux .NET runtime is not visible to Windows code running under Proton.
+/// The runtime loads into the game's own process, so it is installed for the game's architecture:
+/// x64 into <c>Program Files\dotnet</c>, or x86 into <c>Program Files (x86)\dotnet</c>, as the
+/// official installers place them on Windows.
 /// </summary>
 public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string cacheDirectory)
 {
@@ -36,12 +40,23 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
     /// SHA-512 from Microsoft's release metadata. A prefix that already has the requirement or a
     /// later patch keeps it. The already pinned legacy runtime is used without a metadata request.
     /// </summary>
-    public static async Task<(string Version, string Sha512)> ResolveAsync(
+    public static Task<(string Version, string Sha512)> ResolveAsync(
         HttpClient httpClient, string minimumVersion, CancellationToken ct = default)
+        => ResolveAsync(httpClient, minimumVersion, Machine.Amd64, ct);
+
+    /// <summary>
+    /// As <see cref="ResolveAsync(HttpClient, string, CancellationToken)"/>, for the installer of
+    /// the given architecture. The pinned legacy runtime is x64 only, so an x86 runtime always
+    /// takes its SHA-512 from Microsoft's release metadata.
+    /// </summary>
+    public static async Task<(string Version, string Sha512)> ResolveAsync(
+        HttpClient httpClient, string minimumVersion, Machine architecture, CancellationToken ct)
     {
         ValidateRuntimeVersion(minimumVersion);
+        var rid = RuntimeIdentifier(architecture);
         var minimum = new System.Version(minimumVersion);
-        if (minimum.Major == 9 && minimum.Minor == 0 && minimum <= new System.Version(Version))
+        if (architecture == Machine.Amd64 &&
+            minimum.Major == 9 && minimum.Minor == 0 && minimum <= new System.Version(Version))
             return (Version, InstallerSha512);
 
         var channel = $"{minimum.Major}.{minimum.Minor}";
@@ -76,8 +91,7 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
                 version.Build < 0 || version.Revision >= 0 ||
                 version.Major != minimum.Major || version.Minor != minimum.Minor || version < minimum)
                 continue;
-            var expectedUrl =
-                $"https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/{version}/windowsdesktop-runtime-{version}-win-x64.exe";
+            var expectedUrl = InstallerAddress(version.ToString(3), architecture).AbsoluteUri;
             foreach (var file in desktop.GetProperty("files").EnumerateArray())
             {
                 if (file.TryGetProperty("url", out var url) && url.GetString() == expectedUrl &&
@@ -88,7 +102,7 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
         }
         if (candidates.Count == 0)
             throw new InvalidOperationException(
-                $"Microsoft lists no x64 Windows Desktop Runtime {channel} at or above {minimumVersion}.");
+                $"Microsoft lists no {rid} Windows Desktop Runtime {channel} at or above {minimumVersion}.");
         var chosen = candidates.FirstOrDefault(candidate => candidate.Version == minimum) is { Sha512: not null } exact
             ? exact
             : candidates.MaxBy(candidate => candidate.Version);
@@ -98,23 +112,33 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
     public async Task<bool> EnsureAsync(ProtonContext context, CancellationToken ct = default)
         => await EnsureAsync(context, Version, InstallerSha512, ct);
 
-    public async Task<bool> EnsureAsync(
+    public Task<bool> EnsureAsync(
         ProtonContext context, string version, string sha512, CancellationToken ct = default)
+        => EnsureAsync(context, version, sha512, Machine.Amd64, ct);
+
+    /// <summary>
+    /// Installs the runtime for <paramref name="architecture"/> (the game's) unless the prefix
+    /// already has it. <paramref name="sha512"/> must be the official installer's digest for that
+    /// architecture; an x64 digest given for an x86 game fails the download check.
+    /// </summary>
+    public async Task<bool> EnsureAsync(
+        ProtonContext context, string version, string sha512, Machine architecture, CancellationToken ct)
     {
         Validate(context);
         ValidateRuntime(version, sha512);
-        if (await IsInstalledAsync(context, version, ct)) return false;
+        var rid = RuntimeIdentifier(architecture);
+        if (await IsInstalledAsync(context, version, architecture, ct)) return false;
 
-        var installer = await EnsureInstallerAsync(version, sha512, ct);
+        var installer = await EnsureInstallerAsync(version, sha512, architecture, ct);
         var result = await RunProtonAsync(context,
             ["runinprefix", installer, "/install", "/quiet", "/norestart"], ct);
         if (result.ExitCode != 0)
             throw new InvalidOperationException(
-                $"Windows Desktop Runtime installer exited with code {result.ExitCode} in " +
+                $"The {rid} Windows Desktop Runtime installer exited with code {result.ExitCode} in " +
                 $"Proton prefix '{context.CompatDataPath}'.");
-        if (!await IsInstalledAsync(context, version, ct))
+        if (!await IsInstalledAsync(context, version, architecture, ct))
             throw new InvalidOperationException(
-                $"The Windows Desktop Runtime installer exited successfully, but .NET {version} " +
+                $"The {rid} Windows Desktop Runtime installer exited successfully, but .NET {version} " +
                 "was not available inside the game's Proton prefix.");
         return true;
     }
@@ -122,13 +146,21 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
     public async Task<bool> IsInstalledAsync(ProtonContext context, CancellationToken ct = default)
         => await IsInstalledAsync(context, Version, ct);
 
-    public async Task<bool> IsInstalledAsync(
+    public Task<bool> IsInstalledAsync(
         ProtonContext context, string version, CancellationToken ct = default)
+        => IsInstalledAsync(context, version, Machine.Amd64, ct);
+
+    /// <summary>
+    /// Asks the prefix's own dotnet.exe of <paramref name="architecture"/> which runtimes it has.
+    /// Each architecture has its own dotnet.exe that lists only its own runtimes.
+    /// </summary>
+    public async Task<bool> IsInstalledAsync(
+        ProtonContext context, string version, Machine architecture, CancellationToken ct)
     {
         Validate(context);
         ValidateRuntimeVersion(version);
         var dotnet = Path.Combine(context.CompatDataPath, "pfx", "drive_c",
-            "Program Files", "dotnet", "dotnet.exe");
+            ProgramFilesFolder(architecture), "dotnet", "dotnet.exe");
         if (!File.Exists(dotnet)) return false;
 
         var result = await RunProtonAsync(context, ["runinprefix", dotnet, "--list-runtimes"], ct);
@@ -146,10 +178,12 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
                               r.Version >= minimum);
     }
 
-    private async Task<string> EnsureInstallerAsync(string version, string sha512, CancellationToken ct)
+    private async Task<string> EnsureInstallerAsync(string version, string sha512, Machine architecture,
+        CancellationToken ct)
     {
         Directory.CreateDirectory(cacheDirectory);
-        var path = Path.Combine(cacheDirectory, $"windowsdesktop-runtime-{version}-win-x64.exe");
+        var installerUrl = InstallerAddress(version, architecture);
+        var path = Path.Combine(cacheDirectory, Path.GetFileName(installerUrl.AbsolutePath));
         if (File.Exists(path))
         {
             await VerifyInstallerAsync(path, sha512, ct);
@@ -159,7 +193,6 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
         var temp = path + ".download-" + Guid.NewGuid().ToString("N");
         try
         {
-            var installerUrl = new Uri($"https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/{version}/windowsdesktop-runtime-{version}-win-x64.exe");
             using var response = await httpClient.GetAsync(installerUrl,
                 HttpCompletionOption.ResponseHeadersRead, ct);
             response.EnsureSuccessStatusCode();
@@ -201,6 +234,23 @@ public sealed class ProtonWindowsDesktopRuntime(HttpClient httpClient, string ca
         if (!actual.Equals(sha512, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Windows Desktop Runtime installer SHA-512 mismatch.");
     }
+
+    /// <summary>The .NET runtime identifier of a game architecture the manager can serve.</summary>
+    private static string RuntimeIdentifier(Machine architecture) => architecture switch
+    {
+        Machine.Amd64 => "x64",
+        Machine.I386 => "x86",
+        _ => throw new InvalidOperationException(
+            "The manager installs the Windows .NET runtime only for x64 and x86 games.")
+    };
+
+    /// <summary>Microsoft's versioned download address, the only one the manager accepts.</summary>
+    private static Uri InstallerAddress(string version, Machine architecture) => new(
+        $"https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/{version}/" +
+        $"windowsdesktop-runtime-{version}-win-{RuntimeIdentifier(architecture)}.exe");
+
+    private static string ProgramFilesFolder(Machine architecture) =>
+        RuntimeIdentifier(architecture) == "x86" ? "Program Files (x86)" : "Program Files";
 
     private static void ValidateRuntime(string version, string sha512)
     {

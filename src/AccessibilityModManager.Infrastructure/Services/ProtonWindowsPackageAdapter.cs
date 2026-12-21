@@ -128,12 +128,13 @@ public sealed class ProtonWindowsPackageAdapter(
                 throw new InvalidOperationException(
                     "This Windows release has a lifecycle script without a verified Proton equivalent.");
             var runtimeMinimum = RequiredDotNetRuntime(proposed);
-            if (runtimeMinimum is not null && gameMachine != Machine.Amd64)
+            // The runtime loads into the game process, so it takes the game's architecture.
+            if (runtimeMinimum is not null && gameMachine is not (Machine.Amd64 or Machine.I386))
                 throw new InvalidOperationException(
-                    "This mod needs the Windows .NET runtime, which the manager installs only for x64 games.");
+                    "This mod needs the Windows .NET runtime, which the manager installs only for x64 and x86 games.");
             (string Version, string Sha512)? runtime = runtimeMinimum is null ? null
                 : await ProtonWindowsDesktopRuntime.ResolveAsync(httpClient ?? SharedHttpClient,
-                    runtimeMinimum, ct);
+                    runtimeMinimum, gameMachine, ct);
             var tolkTargets = proposed.Where(pair =>
                     pair.Key.Equals("tolk.dll", StringComparison.OrdinalIgnoreCase) ||
                     pair.Key.EndsWith("/tolk.dll", StringComparison.OrdinalIgnoreCase))
