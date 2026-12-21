@@ -1,3 +1,4 @@
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using AccessibilityModManager.Core.Interfaces;
 using AccessibilityModManager.Core.Models;
@@ -97,12 +98,11 @@ public sealed class ProtonSteamInstallCoordinator(
             launch.GameExecutable != game.Game.ExeName!.Replace('\\', '/'))
             throw new InvalidDataException("The package's Steam App ID or game executable differs from the detected game.");
         if (launch.UseInstalledWineDllProxy) VerifyPreinstalledProxy(game, launch);
-        if (launch.WindowsDesktopRuntimeVersion is { } requiredVersion)
+        if (launch.WindowsDesktopRuntimeVersion is not null)
         {
             var compatPath = Path.GetDirectoryName(game.ProtonPrefixPath!)!;
-            await runtime.EnsureAsync(new ProtonContext(Proton, game.SteamRootPath!,
-                compatPath, game.Game.EffectiveSteamAppId!), requiredVersion,
-                launch.WindowsDesktopRuntimeSha512 ?? ProtonWindowsDesktopRuntime.InstallerSha512, ct);
+            await EnsureDesktopRuntimeAsync(game, launch, new ProtonContext(Proton, game.SteamRootPath!,
+                compatPath, game.Game.EffectiveSteamAppId!), ct);
         }
         if (package.RequiredVisualCppRuntimes != VisualCppArchitecture.None)
         {
@@ -187,12 +187,11 @@ public sealed class ProtonSteamInstallCoordinator(
                  file.InstalledBase64 != state.ReloadedFiles[index].InstalledBase64).Any()))
             throw new InvalidOperationException("This update changes Reloaded II prefix setup. Uninstall and install it fresh.");
 
-        if (launch.WindowsDesktopRuntimeVersion is { } requiredVersion)
+        if (launch.WindowsDesktopRuntimeVersion is not null)
         {
             var compatPath = Path.GetDirectoryName(game.ProtonPrefixPath!)!;
-            await runtime.EnsureAsync(new ProtonContext(Proton, game.SteamRootPath!,
-                compatPath, state.SteamAppId), requiredVersion,
-                launch.WindowsDesktopRuntimeSha512 ?? ProtonWindowsDesktopRuntime.InstallerSha512, ct);
+            await EnsureDesktopRuntimeAsync(game, launch, new ProtonContext(Proton, game.SteamRootPath!,
+                compatPath, state.SteamAppId), ct);
         }
         if (package.RequiredVisualCppRuntimes != VisualCppArchitecture.None)
         {
@@ -305,6 +304,24 @@ public sealed class ProtonSteamInstallCoordinator(
             await installer.UninstallAsync(game, pluginId, ct: ct);
         File.Delete(SetupPath(game.Game.GameId, pluginId));
         return new ProtonUninstallResult(launchOptions, recovered);
+    }
+
+    /// <summary>
+    /// Installs the package's Windows Desktop Runtime for the game's architecture. The runtime
+    /// loads into the game process (a Reloaded II loader, for example), so a 32-bit game needs
+    /// the x86 runtime. A game executable that is not a readable Windows program keeps the
+    /// earlier x64 behavior. Only the legacy x64 9.0.20 runtime has a built-in installer digest.
+    /// </summary>
+    private async Task EnsureDesktopRuntimeAsync(GameInstall game, ProtonLaunchConfig launch,
+        ProtonContext context, CancellationToken ct)
+    {
+        var gameExe = PathSafety.CombineContained(game.InstallPath, game.Game.ExeName!.Replace('\\', '/'));
+        var architecture = PeImage.Read(gameExe)?.Machine ?? Machine.Amd64;
+        var sha512 = launch.WindowsDesktopRuntimeSha512 ?? (architecture == Machine.Amd64
+            ? ProtonWindowsDesktopRuntime.InstallerSha512
+            : throw new InvalidDataException(
+                "This package needs the x86 Windows Desktop Runtime but does not name its official installer SHA-512."));
+        await runtime.EnsureAsync(context, launch.WindowsDesktopRuntimeVersion!, sha512, architecture, ct);
     }
 
     private static void EnsureGame(GameInstall game, ModRelease release)
