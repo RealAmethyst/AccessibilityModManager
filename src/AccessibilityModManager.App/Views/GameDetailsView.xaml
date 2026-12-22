@@ -102,15 +102,24 @@
         <!-- Mod release(s) for this game. FlatItemsControl is an ItemsControl that doesn't
              announce itself as a "list" to screen readers — the default ItemsControlAutomationPeer
              reports List as its role and NVDA reads it even when there's only one item. -->
-        <controls:FlatItemsControl Grid.Row="3"
-                                   x:Name="ModGroupsList"
-                                   ItemsSource="{Binding ModGroups}">
+        <ScrollViewer Grid.Row="3"
+              VerticalScrollBarVisibility="Auto"
+              HorizontalScrollBarVisibility="Disabled"
+              CanContentScroll="False"
+              Focusable="False"
+              IsTabStop="False">
+
+        <controls:FlatItemsControl x:Name="ModGroupsList"
+                                    ItemsSource="{Binding ModGroups}">
             <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:ModReleaseGroup}">
                     <!-- ContentControl is a Control so it supports IsTabStop. Focusable + not
                          a Tab stop = the OperationCompleted handler can programmatically focus
                          it to announce the new state, while Tab skips straight to the controls
                          inside (version selector, action buttons). -->
+                    <Grid MaxHeight="{Binding ViewportHeight,
+                                    RelativeSource={RelativeSource AncestorType={x:Type ScrollViewer}}}">
+
                     <ContentControl Focusable="True" IsTabStop="False"
                                     AutomationProperties.Name="{Binding AnnouncementText}"
                                     Margin="0,0,0,8">
@@ -120,7 +129,7 @@
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
@@ -147,6 +156,7 @@
                                      controls:ReadOnlyText.IsEnabled="True"
                                      AcceptsReturn="True"
                                      TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto"
                                      BorderThickness="0"
                                      Background="Transparent"
                                      Padding="0"
@@ -210,9 +220,11 @@
                         </Grid>
                     </Border>
                     </ContentControl>
+                    </Grid>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </controls:FlatItemsControl>
+        </ScrollViewer>
 
         <!-- Dependencies section removed per F7=B — auto-install handles missing deps as a
              step in the install flow now, so the user never has to manage them by hand. The
