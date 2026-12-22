@@ -102,15 +102,17 @@
         <!-- Mod release(s) for this game. FlatItemsControl is an ItemsControl that doesn't
              announce itself as a "list" to screen readers — the default ItemsControlAutomationPeer
              reports List as its role and NVDA reads it even when there's only one item. -->
+        <!-- The cards scroll when they do not fit. Each card is at most as tall as the visible
+             area, and a long description scrolls inside its card, so the version selector and
+             action buttons stay in view. -->
         <ScrollViewer Grid.Row="3"
-              VerticalScrollBarVisibility="Auto"
-              HorizontalScrollBarVisibility="Disabled"
-              CanContentScroll="False"
-              Focusable="False"
-              IsTabStop="False">
-
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      CanContentScroll="False"
+                      Focusable="False"
+                      IsTabStop="False">
         <controls:FlatItemsControl x:Name="ModGroupsList"
-                                    ItemsSource="{Binding ModGroups}">
+                                   ItemsSource="{Binding ModGroups}">
             <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:ModReleaseGroup}">
                     <!-- ContentControl is a Control so it supports IsTabStop. Focusable + not
@@ -118,8 +120,7 @@
                          it to announce the new state, while Tab skips straight to the controls
                          inside (version selector, action buttons). -->
                     <Grid MaxHeight="{Binding ViewportHeight,
-                                    RelativeSource={RelativeSource AncestorType={x:Type ScrollViewer}}}">
-
+                                          RelativeSource={RelativeSource AncestorType={x:Type ScrollViewer}}}">
                     <ContentControl Focusable="True" IsTabStop="False"
                                     AutomationProperties.Name="{Binding AnnouncementText}"
                                     Margin="0,0,0,8">
