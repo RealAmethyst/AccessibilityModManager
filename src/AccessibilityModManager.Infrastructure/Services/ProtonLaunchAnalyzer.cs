@@ -132,9 +132,12 @@ public static class ProtonLaunchAnalyzer
         return new Plan(launchers.SingleOrDefault(), proxies, gameLoaded, replacesGameFiles, installedLoader);
     }
 
+    /// <summary>A program that can start another process.</summary>
+    public static bool StartsProcess(PeImage image) => ProcessCreation.Any(image.ImportsFunction);
+
     /// <summary>A program that starts another process and runs code inside it.</summary>
     public static bool IsInjector(PeImage image) =>
-        ProcessCreation.Any(image.ImportsFunction) &&
+        StartsProcess(image) &&
         image.ImportsFunction("WriteProcessMemory") &&
         RemoteExecution.Any(image.ImportsFunction);
 

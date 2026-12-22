@@ -12,6 +12,7 @@
     <ProjectReference Include="../../src/AccessibilityModManager.AuthorCli/AccessibilityModManager.AuthorCli.csproj" />
     <Using Include="Xunit" />
     <Compile Include="../AccessibilityModManager.Tests/Helpers/*.cs" Link="Helpers/%(Filename)%(Extension)" />
+    <Compile Include="../AccessibilityModManager.PortableTests/TestPe.cs" Link="Helpers/TestPe.cs" />
     <Compile Include="../AccessibilityModManager.Tests/Services/PluginPackageValidationTests.cs" Link="ManagerValidation/PluginPackageValidationTests.cs" />
     <Compile Include="../AccessibilityModManager.Tests/Services/ManifestParserTests.cs" Link="ManagerValidation/ManifestParserTests.cs" />
     <Compile Include="../AccessibilityModManager.Tests/Services/PreviewAgainstRealClientTests.cs" Link="ManagerValidation/PreviewAgainstRealClientTests.cs" />
