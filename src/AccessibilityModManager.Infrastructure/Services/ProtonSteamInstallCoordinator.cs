@@ -95,9 +95,8 @@ public sealed class ProtonSteamInstallCoordinator(
 
         using var package = await packageInspector.PrepareAsync(packagePath, release, ct);
         var launch = package.Manifest.ProtonLaunch!;
-        if (launch.SteamAppId != game.Game.EffectiveSteamAppId ||
-            launch.GameExecutable != game.Game.ExeName!.Replace('\\', '/'))
-            throw new InvalidDataException("The package's Steam App ID or game executable differs from the detected game.");
+        EnsureMatchesGame(launch, game.Game.EffectiveSteamAppId, game,
+            "The package's Steam App ID or game executable differs from the detected game.");
         if (launch.UseInstalledWineDllProxy) VerifyPreinstalledProxy(game, launch);
         if (launch.WindowsDesktopRuntimeVersion is not null)
         {
@@ -169,9 +168,8 @@ public sealed class ProtonSteamInstallCoordinator(
 
         using var package = await packageInspector.PrepareAsync(packagePath, release, ct);
         var launch = package.Manifest.ProtonLaunch!;
-        if (launch.SteamAppId != state.SteamAppId ||
-            launch.GameExecutable != game.Game.ExeName!.Replace('\\', '/'))
-            throw new InvalidDataException("The update targets a different Steam game or executable.");
+        EnsureMatchesGame(launch, state.SteamAppId, game,
+            "The update targets a different Steam game or executable.");
         if (launch.UseInstalledWineDllProxy) VerifyPreinstalledProxy(game, launch);
         var steamProgram = SteamStartedProgram(game, launch);
         // The new release may start differently. Keep the user's own options and replace only
@@ -323,6 +321,22 @@ public sealed class ProtonSteamInstallCoordinator(
             : throw new InvalidDataException(
                 "This package needs the x86 Windows Desktop Runtime but does not name its official installer SHA-512."));
         await runtime.EnsureAsync(context, launch.WindowsDesktopRuntimeVersion!, sha512, architecture, ct);
+    }
+
+    /// <summary>
+    /// The package must be for this Steam game. A package that names no game program uses the one
+    /// detected for the game, as a Windows release does; its launcher must not be that program.
+    /// </summary>
+    private static void EnsureMatchesGame(ProtonLaunchConfig launch, string? steamAppId, GameInstall game,
+        string mismatch)
+    {
+        var gameExecutable = game.Game.ExeName!.Replace('\\', '/');
+        if (launch.SteamAppId != steamAppId ||
+            launch.GameExecutable is { } packaged && packaged != gameExecutable)
+            throw new InvalidDataException(mismatch);
+        if (launch.LauncherPath is { } launcher && launcher.Equals(gameExecutable, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(
+                $"The package's launcher {launcher} is the game's own program. A mod must not replace the game's program.");
     }
 
     private static void EnsureGame(GameInstall game, ModRelease release)

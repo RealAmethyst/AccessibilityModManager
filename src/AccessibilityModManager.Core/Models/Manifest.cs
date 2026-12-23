@@ -70,7 +70,11 @@ public sealed class ProtonLaunchConfig
 {
     public required string SteamAppId { get; init; }
     public required string GameDisplayName { get; init; }
-    public required string GameExecutable { get; init; }
+    /// <summary>
+    /// The game's program, game-relative. When omitted, the Linux manager uses the program it
+    /// detects for the Steam game, as for Windows releases; managers before 2.0.24 refuse that.
+    /// </summary>
+    public string? GameExecutable { get; init; }
     /// <summary>"replaceExecutable" is the legacy Reloaded II behavior; "direct" keeps Steam's game command intact.</summary>
     public string LaunchMode { get; init; } = "replaceExecutable";
     public string? LauncherPath { get; init; }

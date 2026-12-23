@@ -86,17 +86,29 @@ public sealed class ProtonLaunchDerivationTests : IDisposable
     }
 
     [Theory]
-    [InlineData(null, "Example.exe")]
-    [InlineData("123", null)]
-    [InlineData(" ", "Example.exe")]
-    [InlineData("123", "")]
-    public void A_game_without_a_steam_app_id_or_executable_is_refused(string? appId, string? exe)
+    [InlineData(null)]
+    [InlineData(" ")]
+    public void A_game_without_a_steam_app_id_is_refused(string? appId)
     {
         Write("Launcher.exe", TestPe.Injector(Machine.Amd64));
-        var game = new GameDefinition { GameId = "example", DisplayName = "Example Game", SteamAppId = appId, ExeName = exe };
+        var game = new GameDefinition { GameId = "example", DisplayName = "Example Game", SteamAppId = appId, ExeName = "Example.exe" };
 
         var error = Assert.Throws<InvalidDataException>(() => ProtonLaunchDerivation.Derive(_source, game));
-        Assert.Contains("Steam app ID and a game executable", error.Message);
+        Assert.Contains("needs a Steam app ID", error.Message);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void A_game_without_a_catalog_executable_leaves_it_to_the_manager(string? exe)
+    {
+        Write("Launcher.exe", TestPe.Injector(Machine.Amd64));
+        var game = new GameDefinition { GameId = "example", DisplayName = "Example Game", SteamAppId = "123", ExeName = exe };
+
+        var launch = ProtonLaunchDerivation.Derive(_source, game);
+
+        Assert.Null(launch.GameExecutable);
+        Assert.Equal("Launcher.exe", launch.LauncherPath);
     }
 
     [Fact]

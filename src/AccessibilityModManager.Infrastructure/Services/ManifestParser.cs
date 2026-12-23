@@ -104,7 +104,8 @@ public sealed class ManifestParser
             throw new InvalidOperationException("protonLaunch.steamAppId must contain only digits.");
         if (string.IsNullOrWhiteSpace(manifest.ProtonLaunch.GameDisplayName))
             throw new InvalidOperationException("protonLaunch.gameDisplayName is required.");
-        RequirePortableRelativePath(manifest.ProtonLaunch.GameExecutable, "protonLaunch.gameExecutable");
+        if (manifest.ProtonLaunch.GameExecutable is not null)
+            RequirePortableRelativePath(manifest.ProtonLaunch.GameExecutable, "protonLaunch.gameExecutable");
         var launch = manifest.ProtonLaunch;
         if (launch.LaunchMode is not ("direct" or "replaceExecutable"))
             throw new InvalidOperationException("protonLaunch.launchMode must be 'direct' or 'replaceExecutable'.");

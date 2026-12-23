@@ -18,14 +18,17 @@ public static class ProtonLaunchDerivation
     {
         // The Linux manager compares the package with the app ID it uses on Linux.
         var steamAppId = game.GetSteamAppId(linux: true);
-        if (string.IsNullOrWhiteSpace(steamAppId) || string.IsNullOrWhiteSpace(game.ExeName))
+        if (string.IsNullOrWhiteSpace(steamAppId))
             throw new InvalidDataException(
-                $"{game.DisplayName} needs a Steam app ID and a game executable in its catalog entry before a Proton release " +
-                "can be built from mod files. Add both on the game page, then save the release again.");
-        var gameExecutable = game.ExeName.Replace('\\', '/');
+                $"{game.DisplayName} needs a Steam app ID in its catalog entry before a Proton release " +
+                "can be built from mod files. Add it on the game page, then save the release again.");
+        // Without a catalog executable the package names none, and the Linux manager uses the
+        // program it detects for the Steam game, as for a Windows release.
+        var gameExecutable = string.IsNullOrWhiteSpace(game.ExeName) ? null : game.ExeName.Replace('\\', '/');
         var files = ModFiles(sourceFolder);
 
-        if (files.FirstOrDefault(file => file.Equals(gameExecutable, StringComparison.OrdinalIgnoreCase)) is { } clash)
+        if (gameExecutable is not null &&
+            files.FirstOrDefault(file => file.Equals(gameExecutable, StringComparison.OrdinalIgnoreCase)) is { } clash)
             throw new InvalidDataException(
                 $"The mod files contain {clash}, which is the game's own program. A mod must not replace the game's program. " +
                 "Remove that file or give the mod's launcher a different name.");
