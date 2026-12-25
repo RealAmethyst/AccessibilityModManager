@@ -100,7 +100,7 @@
                             <TextBlock
                                        Text="{Binding StatusText}"
                                        VerticalAlignment="Center"
-                                       Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
+                                       Style="{StaticResource RowStatusStyle}"/>
                             </controls:SplitRow>
                         </Grid>
                     </Border>

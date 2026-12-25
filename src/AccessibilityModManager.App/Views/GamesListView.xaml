@@ -73,7 +73,7 @@
                             <TextBlock
                                        Text="{Binding StatusText}"
                                        VerticalAlignment="Center"
-                                       Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
+                                       Style="{StaticResource RowStatusStyle}"/>
                             </controls:SplitRow>
 
                             <!-- Per-mod folder helpers. Multiple mods sharing a game produce
