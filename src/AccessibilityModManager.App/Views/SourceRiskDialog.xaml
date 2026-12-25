@@ -16,7 +16,7 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Add a source">
 
-    <controls:PageScroller Padding="16" MinPageHeight="{DynamicResource DialogMinHeight}">
+    <controls:PageScroller Padding="16">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -43,6 +43,7 @@
              through line by line. Same pattern as the mod description and the author bio. -->
         <TextBox Grid.Row="2"
                  x:Name="RiskTextBox"
+                 controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                  Text="{Binding RiskText, Mode=OneWay}"
                  controls:ReadOnlyText.IsEnabled="True"
                  AcceptsReturn="True"

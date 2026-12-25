@@ -16,7 +16,7 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Accessibility Mod Manager">
 
-    <controls:PageScroller MinPageHeight="{DynamicResource PageMinHeight}">
+    <controls:PageScroller>
     <Grid>
         <!-- Main navigation layout — visible only when no overlay is shown. -->
         <Grid Visibility="{Binding IsMainContentVisible, Converter={StaticResource BoolToVisConverter}}">

@@ -10,7 +10,8 @@
              mc:Ignorable="d"
              AutomationProperties.Name="Settings">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                  controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}">
         <StackPanel Margin="16,8,16,16" MaxWidth="{DynamicResource SettingsMaxWidth}" HorizontalAlignment="Left">
 
             <!-- The registry URL is hardcoded and not user-editable on purpose; it's the trust

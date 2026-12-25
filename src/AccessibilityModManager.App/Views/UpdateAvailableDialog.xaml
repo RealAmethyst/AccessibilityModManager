@@ -17,7 +17,7 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Update available">
 
-    <controls:PageScroller Padding="16" MinPageHeight="{DynamicResource DialogMinHeight}">
+    <controls:PageScroller Padding="16">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -49,6 +49,7 @@
              so NVDA stays in focus mode and arrow keys move the caret line by line. -->
         <TextBox Grid.Row="3"
                  x:Name="ChangelogBox"
+                 controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                  Text="{Binding ChangelogText, Mode=OneWay}"
                  controls:ReadOnlyText.IsEnabled="True"
                  AcceptsReturn="True"

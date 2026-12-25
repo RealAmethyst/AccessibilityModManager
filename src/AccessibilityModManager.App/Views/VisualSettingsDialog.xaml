@@ -19,8 +19,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                      Focusable="False" IsTabStop="False">
+        <controls:QuietScroller Grid.Row="0">
             <!-- The margin leaves room for the focus outline, which is drawn outside a control. -->
             <StackPanel Margin="8,0,12,8">
                 <TextBlock Text="Visual settings"
@@ -62,7 +61,7 @@
                 <Button Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}"
                         HorizontalAlignment="Left" AutomationProperties.Name="Reset to defaults"/>
             </StackPanel>
-        </ScrollViewer>
+        </controls:QuietScroller>
 
         <TextBlock Grid.Row="1"
                    controls:LiveRegion.Text="{Binding StatusMessage}"

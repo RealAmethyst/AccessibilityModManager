@@ -16,7 +16,7 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Mod includes scripts">
 
-    <controls:PageScroller Padding="16" MinPageHeight="{DynamicResource DialogMinHeight}">
+    <controls:PageScroller Padding="16">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -47,6 +47,7 @@
 
         <ListBox Grid.Row="3"
                  ItemsSource="{Binding Hooks}"
+                 controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                  BorderBrush="{DynamicResource {x:Static SystemColors.ControlDarkBrushKey}}"
                  BorderThickness="1"
                  HorizontalContentAlignment="Stretch"

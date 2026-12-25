@@ -124,20 +124,33 @@ public sealed class DisplaySettingsService : IDisposable
             AddStockColours(d);
             AddStockLists(d);
             if (settings.LargerSpacing) AddStockControlSpacing(d);
+            if (scale > 1 || settings.LargerSpacing) AddScalingCheckBox(d);
         }
         else
         {
             AddPalette(d, palette);
-            var controls = new ResourceDictionary
-            {
-                Source = new Uri("/AccessibilityModManager.App;component/Themes/ThemedControls.xaml", UriKind.Relative)
-            };
+            var controls = LoadThemedControls();
             d.MergedDictionaries.Add(controls);
             // Both kinds of list share one themed row; the stock look has one for each.
             d["ListViewRowTemplate"] = controls["ListRowTemplate"];
             d["ListRowFocusVisual"] = controls["ThemedItemFocusVisual"];
         }
         return d;
+    }
+
+    private static ResourceDictionary LoadThemedControls() => new()
+    {
+        Source = new Uri("/AccessibilityModManager.App;component/Themes/ThemedControls.xaml", UriKind.Relative)
+    };
+
+    /// <summary>The stock check box is a fixed 13 units however large its text is, so ours is used instead.</summary>
+    private static void AddScalingCheckBox(ResourceDictionary d)
+    {
+        d["SurfaceBrush"] = SystemColors.WindowBrush;
+        d["CheckBoxBorderBrush"] = IsWindowsContrastThemeOn ? SystemColors.WindowTextBrush : Frozen(ThemePalette.Light.Border);
+        d["ButtonHoverBrush"] = IsWindowsContrastThemeOn ? SystemColors.WindowBrush : Frozen(ThemePalette.Light.ButtonHover);
+        d["DisabledTextBrush"] = SystemColors.GrayTextBrush;
+        d[typeof(CheckBox)] = LoadThemedControls()[typeof(CheckBox)];
     }
 
     private static void AddText(ResourceDictionary d, VisualSettings settings, double scale)
@@ -165,10 +178,11 @@ public sealed class DisplaySettingsService : IDisposable
         d["MinTargetSize"] = larger ? 36.0 : themed ? 24.0 : 0.0;
         d["ScrollBarSize"] = larger ? 24.0 : 17.0;
         d["SettingsMaxWidth"] = 600 * scale;
+        d["ArrowSize"] = 10 * scale;
+        d["ArrowMargin"] = new Thickness(0, 0, 14 + 10 * scale, 0);
         d["CheckBoxSize"] = Math.Round(14 * scale * (larger ? 1.25 : 1));
-        // Below these heights a page scrolls as a whole instead of squeezing its buttons out of view.
-        d["PageMinHeight"] = scale == 1 && !larger ? 0.0 : 340 * scale;
-        d["DialogMinHeight"] = scale == 1 && !larger ? 0.0 : 260 * scale;
+        // Lists and long texts keep at least this height; their page scrolls if there is no room.
+        d["KeepHeight"] = scale == 1 && !larger ? 0.0 : 120 * scale;
     }
 
     /// <summary>Only what our own views name. The stock controls bring their own colours.</summary>
@@ -244,6 +258,7 @@ public sealed class DisplaySettingsService : IDisposable
         d[SystemColors.InactiveSelectionHighlightTextBrushKey] = text;
 
         d["ListBorderBrush"] = border;
+        d["CheckBoxBorderBrush"] = border;
         d["ListBackgroundBrush"] = Frozen(p.Surface);
         d["SurfaceBrush"] = Frozen(p.Surface);
         d["DisabledTextBrush"] = Frozen(p.DisabledText);

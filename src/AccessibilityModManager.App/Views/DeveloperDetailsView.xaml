@@ -57,6 +57,7 @@
         <!-- List of mods this developer makes (one per supported game) -->
         <ListView Grid.Row="2"
                   x:Name="ModsList"
+                  controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                   ItemsSource="{Binding Mods}"
                   AutomationProperties.Name="Mods"
                   HorizontalContentAlignment="Stretch"
@@ -88,17 +89,19 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0"
+                            <controls:SplitRow Grid.Row="0" Grid.ColumnSpan="2">
+                            <TextBlock
                                        FontSize="{DynamicResource TextSizeCardTitle}" TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightTitle}">
                                 <Run Text="{Binding ModName, Mode=OneWay}"/>
                                 <Run Text=" for "/>
                                 <Run Text="{Binding GameDisplayName, Mode=OneWay}"/>
                             </TextBlock>
 
-                            <TextBlock Grid.Row="0" Grid.Column="1"
+                            <TextBlock
                                        Text="{Binding StatusText}"
                                        VerticalAlignment="Center"
                                        Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
+                            </controls:SplitRow>
                         </Grid>
                     </Border>
                 </DataTemplate>

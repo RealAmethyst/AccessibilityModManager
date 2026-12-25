@@ -27,6 +27,7 @@
 
         <ListView Grid.Row="1"
                   x:Name="GamesList"
+                  controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                   ItemsSource="{Binding Mods}"
                   AutomationProperties.Name="Mods"
                   HorizontalContentAlignment="Stretch"
@@ -59,7 +60,8 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0"
+                            <controls:SplitRow Grid.Row="0" Grid.ColumnSpan="2">
+                            <TextBlock
                                        FontSize="{DynamicResource TextSizeCardTitle}" TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightTitle}">
                                 <Run Text="{Binding ModName, Mode=OneWay}"/>
                                 <Run Text=" by "/>
@@ -68,10 +70,11 @@
                                 <Run Text="{Binding GameDisplayName, Mode=OneWay}"/>
                             </TextBlock>
 
-                            <TextBlock Grid.Row="0" Grid.Column="1"
+                            <TextBlock
                                        Text="{Binding StatusText}"
                                        VerticalAlignment="Center"
                                        Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
+                            </controls:SplitRow>
 
                             <!-- Per-mod folder helpers. Multiple mods sharing a game produce
                                  duplicate buttons — they all act on the same game folder. -->

@@ -26,7 +26,17 @@
             <Setter Property="Background" Value="{DynamicResource ListBackgroundBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource ListBorderBrush}"/>
             <Setter Property="SelectionMode" Value="Multiple"/>
-            <Setter Property="DisplayMemberPath" Value="Label"/>
+            <!-- Entries wrap, so large text never needs sideways scrolling. TextPath keeps typing the
+                 first letters of an entry working, which DisplayMemberPath used to provide. -->
+            <Setter Property="TextSearch.TextPath" Value="Label"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="ItemTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
             <Setter Property="KeyboardNavigation.TabNavigation" Value="Once"/>
             <!-- Every entry realised, so each one's selection state is always in the UIA tree. -->
             <Setter Property="VirtualizingPanel.IsVirtualizing" Value="False"/>
@@ -45,7 +55,7 @@
         </Style>
     </Window.Resources>
 
-    <controls:PageScroller Padding="16" MinPageHeight="{DynamicResource DialogMinHeight}">
+    <controls:PageScroller Padding="16">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
@@ -68,6 +78,7 @@
             <Label Grid.Row="0" Grid.Column="0" Content="Tags" Target="{Binding ElementName=TagsList}"/>
             <ListBox Grid.Row="1" Grid.Column="0"
                      x:Name="TagsList"
+                     controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                      Style="{StaticResource FilterListStyle}"
                      ItemsSource="{Binding TagFilters}"
                      AutomationProperties.Name="Tags"

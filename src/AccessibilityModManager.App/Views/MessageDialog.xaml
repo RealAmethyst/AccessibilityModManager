@@ -11,15 +11,19 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.IsDialog="True">
 
-    <DockPanel Margin="20">
-        <controls:WrapRow DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,20,0,0">
+    <!-- The message comes first in the reading order as well as on screen. -->
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <controls:QuietScroller>
+            <TextBlock x:Name="MessageText" TextWrapping="Wrap"/>
+        </controls:QuietScroller>
+        <controls:WrapRow Grid.Row="1" HorizontalAlignment="Right" Margin="0,20,0,0">
             <Button x:Name="YesButton" Content="_Yes" Click="Yes_Click" MinWidth="90" Margin="0,0,8,0"/>
             <Button x:Name="NoButton" Content="_No" Click="No_Click" MinWidth="90"/>
             <Button x:Name="OkButton" Content="OK" Click="Ok_Click" MinWidth="90"/>
         </controls:WrapRow>
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                      Focusable="False" IsTabStop="False">
-            <TextBlock x:Name="MessageText" TextWrapping="Wrap"/>
-        </ScrollViewer>
-    </DockPanel>
+    </Grid>
 </Window>

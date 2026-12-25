@@ -48,6 +48,10 @@
                                           RecognizesAccessKey="True"/>
                     </Border>
                     <ControlTemplate.Triggers>
+                        <!-- The button Enter will press. -->
+                        <Trigger Property="IsDefaulted" Value="True">
+                            <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
                         </Trigger>
@@ -202,7 +206,7 @@
                                 Width="{DynamicResource CheckBoxSize}" Height="{DynamicResource CheckBoxSize}"
                                 VerticalAlignment="Center"
                                 Background="{DynamicResource SurfaceBrush}"
-                                BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"
+                                BorderBrush="{DynamicResource CheckBoxBorderBrush}"
                                 BorderThickness="1">
                             <Viewbox x:Name="Mark" Visibility="Hidden" Margin="1">
                                 <Path Data="M 1,6 L 5,10 L 12,1" StrokeThickness="2.5"
@@ -271,6 +275,7 @@
                                             BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}"
                                             BorderThickness="{Binding BorderThickness, RelativeSource={RelativeSource AncestorType=ComboBox}}">
                                         <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                                              Width="{DynamicResource ArrowSize}" Stretch="Uniform"
                                               Data="M 0,0 L 5,5 L 10,0" StrokeThickness="2"
                                               Stroke="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"/>
                                     </Border>
@@ -283,7 +288,7 @@
                             </ToggleButton.Template>
                         </ToggleButton>
                         <Border Padding="{TemplateBinding Padding}" IsHitTestVisible="False">
-                            <ContentPresenter Margin="0,0,24,0"
+                            <ContentPresenter Margin="{DynamicResource ArrowMargin}"
                                               Content="{TemplateBinding SelectionBoxItem}"
                                               ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                               ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"

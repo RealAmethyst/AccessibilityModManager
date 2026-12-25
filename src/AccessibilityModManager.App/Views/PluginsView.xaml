@@ -18,6 +18,7 @@
 
         <ListView Grid.Row="0"
                   x:Name="DevelopersList"
+                  controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                   ItemsSource="{Binding Plugins}"
                   AutomationProperties.Name="Developers"
                   HorizontalContentAlignment="Stretch"

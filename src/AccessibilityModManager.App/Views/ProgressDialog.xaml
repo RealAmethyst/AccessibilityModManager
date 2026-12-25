@@ -18,7 +18,7 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Progress">
 
-    <controls:PageScroller Padding="20" MinPageHeight="{DynamicResource DialogMinHeight}">
+    <controls:PageScroller Padding="20">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -66,6 +66,7 @@
 
         <TextBox Grid.Row="4"
                  x:Name="OutputBox"
+                 controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                  Text="{Binding ScriptOutput, Mode=OneWay}"
                  IsReadOnly="True"
                  AcceptsReturn="True"
