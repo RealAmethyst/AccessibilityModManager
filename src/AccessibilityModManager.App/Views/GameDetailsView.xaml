@@ -237,6 +237,7 @@
         <!-- Status -->
         <TextBlock Grid.Row="5"
                    x:Name="StatusMessageBlock"
+                   controls:PinnedStatus.IsSource="True"
                    controls:LiveRegion.Text="{Binding StatusMessage}"
                    TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Assertive"

@@ -17,8 +17,8 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Update available">
 
-    <controls:PageScroller Padding="16">
-    <Grid>
+    <controls:PageScroller>
+    <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -41,6 +41,7 @@
 
         <TextBlock Grid.Row="2"
                    Text="What's new in this version:"
+                   TextWrapping="Wrap"
                    FontWeight="{DynamicResource TextWeightTitle}"
                    AutomationProperties.HeadingLevel="Level2"
                    Margin="0,0,0,4"/>

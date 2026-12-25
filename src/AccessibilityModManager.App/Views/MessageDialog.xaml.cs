@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using AccessibilityModManager.App.Controls;
 
 namespace AccessibilityModManager.App.Views;
@@ -18,7 +19,7 @@ public partial class MessageDialog : Window
         InitializeComponent();
         Title = title;
         MessageText.Text = message;
-        MaxHeight = SystemParameters.WorkArea.Height;
+        MaxHeight = AppWindow.WorkAreaOf(Application.Current?.MainWindow).Height;
 
         var asksYesNo = buttons == MessageBoxButton.YesNo;
         YesButton.Visibility = NoButton.Visibility = asksYesNo ? Visibility.Visible : Visibility.Collapsed;
@@ -63,6 +64,39 @@ public partial class MessageDialog : Window
 
         dialog.ShowDialog();
         return dialog._result;
+    }
+
+    /// <summary>What Ctrl+C puts on the clipboard.</summary>
+    public static string CopyText(string title, string message) => title + Environment.NewLine + Environment.NewLine + message;
+
+    private void Copy_Executed(object sender, ExecutedRoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(CopyText(Title, MessageText.Text));
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            // Another program is holding the clipboard. The message is still on screen.
+        }
+    }
+
+    /// <summary>
+    /// Focus stays on the buttons, so the keys that would scroll a long message are passed to it.
+    /// Only without modifiers: Alt+F4 and every other combination belongs to Windows.
+    /// </summary>
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || MessageScroller.ScrollableHeight <= 0) return;
+        switch (e.Key)
+        {
+            case Key.PageDown: MessageScroller.PageDown(); break;
+            case Key.PageUp: MessageScroller.PageUp(); break;
+            case Key.Home: MessageScroller.ScrollToTop(); break;
+            case Key.End: MessageScroller.ScrollToBottom(); break;
+            default: return;
+        }
+        e.Handled = true;
     }
 
     private void Finish(MessageBoxResult result)

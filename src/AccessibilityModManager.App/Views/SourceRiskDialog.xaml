@@ -16,8 +16,8 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Add a source">
 
-    <controls:PageScroller Padding="16">
-    <Grid>
+    <controls:PageScroller>
+    <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>

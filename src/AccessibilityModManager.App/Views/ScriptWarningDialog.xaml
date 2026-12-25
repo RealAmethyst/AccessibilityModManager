@@ -16,8 +16,8 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Mod includes scripts">
 
-    <controls:PageScroller Padding="16">
-    <Grid>
+    <controls:PageScroller>
+    <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -41,6 +41,7 @@
 
         <TextBlock Grid.Row="2"
                    Text="What this mod will run on your machine:"
+                   TextWrapping="Wrap"
                    FontWeight="{DynamicResource TextWeightTitle}"
                    AutomationProperties.HeadingLevel="Level2"
                    Margin="0,0,0,8"/>
@@ -67,6 +68,7 @@
                     <StackPanel>
                         <controls:WrapRow>
                             <TextBlock Text="{Binding HookHeading}"
+                                       TextWrapping="Wrap"
                                        FontWeight="Bold"
                                        FontSize="{DynamicResource TextSizeLead}"/>
                             <TextBlock Text="  (needs admin)"

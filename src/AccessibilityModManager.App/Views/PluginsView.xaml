@@ -111,6 +111,7 @@
                     HorizontalAlignment="Left"/>
         </StackPanel>
         <TextBlock Grid.Row="2"
+                   controls:PinnedStatus.IsSource="True"
                    Text="{Binding StatusMessage}"
                    controls:LiveRegion.Announcement="{Binding StatusAnnouncement}"
                    TextWrapping="Wrap"

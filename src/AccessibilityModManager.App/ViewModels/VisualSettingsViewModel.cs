@@ -50,6 +50,14 @@ public partial class VisualSettingsViewModel : ObservableObject
 
     public bool IsWindowsContrastThemeOn => DisplaySettingsService.IsWindowsContrastThemeOn;
 
+    /// <summary>
+    /// Shown above the theme list, and also its help text: focus lands on the list, so a screen
+    /// reader user would otherwise not learn why choosing a theme changes nothing.
+    /// </summary>
+    public string ContrastThemeNote => IsWindowsContrastThemeOn
+        ? "A Windows contrast theme is on, so its colors are used. Your theme choice applies when it is turned off."
+        : string.Empty;
+
     public VisualSettingsViewModel(DisplaySettingsService display, IConfigService configService, ILogger logger)
     {
         _display = display;
@@ -69,7 +77,18 @@ public partial class VisualSettingsViewModel : ObservableObject
         _selectedTheme = Themes[0];
         _selectedTextSize = TextSizes[1];
         Load(_original);
+        _display.Changed += OnDisplayChanged;
     }
+
+    /// <summary>A contrast theme can be switched on or off in Windows while the dialog is open.</summary>
+    private void OnDisplayChanged()
+    {
+        OnPropertyChanged(nameof(IsWindowsContrastThemeOn));
+        OnPropertyChanged(nameof(ContrastThemeNote));
+    }
+
+    /// <summary>The display service outlives the dialog, so the dialog lets go of it on closing.</summary>
+    public void Detach() => _display.Changed -= OnDisplayChanged;
 
     private void Load(VisualSettings settings)
     {

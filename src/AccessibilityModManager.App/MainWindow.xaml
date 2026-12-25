@@ -16,7 +16,9 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Accessibility Mod Manager">
 
-    <controls:PageScroller>
+    <DockPanel>
+    <controls:PinnedStatus DockPanel.Dock="Bottom" Page="{Binding ElementName=Pages}"/>
+    <controls:PageScroller x:Name="Pages">
     <Grid>
         <!-- Main navigation layout — visible only when no overlay is shown. -->
         <Grid Visibility="{Binding IsMainContentVisible, Converter={StaticResource BoolToVisConverter}}">
@@ -95,4 +97,5 @@
         </Grid>
     </Grid>
     </controls:PageScroller>
+    </DockPanel>
 </Window>

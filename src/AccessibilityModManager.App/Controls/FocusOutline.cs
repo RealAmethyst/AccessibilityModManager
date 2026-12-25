@@ -63,8 +63,9 @@ public static class FocusOutline
 
     private sealed class Ring : Adorner
     {
-        private const double Thickness = 4;
-        private const double Edge = 1.5;
+        /// <summary>Rows shorter than this hold a single line, which a thick ring would cover.</summary>
+        private const double ShortRow = 40;
+
 
         public Ring(UIElement element) : base(element) => IsHitTestVisible = false;
 
@@ -74,13 +75,17 @@ public static class FocusOutline
                 return;
 
             var bounds = new Rect(AdornedElement.RenderSize);
+            var isRow = AdornedElement is ListBoxItem;
+            var (thickness, margin) = isRow && bounds.Height < ShortRow ? (2.0, 0.5) : (4.0, 1.5);
+
             // List rows fill their list, so a ring outside them would be cut off at the sides.
-            var offset = AdornedElement is ListBoxItem ? -(Thickness / 2 + Edge) : Thickness / 2 + Edge;
+            var offset = thickness / 2 + margin;
+            if (isRow) offset = -offset;
             if (offset < 0 && (bounds.Width < -2 * offset || bounds.Height < -2 * offset)) return;
             bounds.Inflate(offset, offset);
 
-            dc.DrawRectangle(null, new Pen(edge, Thickness + 2 * Edge), bounds);
-            dc.DrawRectangle(null, new Pen(focus, Thickness), bounds);
+            dc.DrawRectangle(null, new Pen(edge, thickness + 2 * margin), bounds);
+            dc.DrawRectangle(null, new Pen(focus, thickness), bounds);
         }
     }
 }

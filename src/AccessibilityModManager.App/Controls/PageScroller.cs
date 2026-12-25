@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
@@ -54,7 +55,21 @@ public sealed class PageScroller : QuietScroller
     protected override void OnContentChanged(object oldContent, object newContent)
     {
         base.OnContentChanged(oldContent, newContent);
-        (newContent as FrameworkElement)?.SetBinding(HeightProperty, new Binding(nameof(ViewportHeight)) { Source = this });
+        if (newContent is FrameworkElement page)
+            page.SetBinding(HeightProperty, new Binding(nameof(ViewportHeight)) { Source = this, Converter = new LessMargin(page) });
+    }
+
+    /// <summary>
+    /// The page's margin is on the page rather than being this control's Padding, because focus
+    /// outlines are drawn outside a control and anything over the edge of a scroller is cut off.
+    /// </summary>
+    private sealed class LessMargin(FrameworkElement page) : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+            Math.Max(0, (double)value - page.Margin.Top - page.Margin.Bottom);
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+            throw new NotSupportedException();
     }
 
     private void FitPage()
@@ -70,28 +85,41 @@ public sealed class PageScroller : QuietScroller
             if (keep > 0 && element.IsVisible) needed = Math.Max(needed, page.ActualHeight + keep - element.ActualHeight);
         }
 
-        if (needed <= ViewportHeight) needed = 0;
+        if (needed <= ViewportHeight - page.Margin.Top - page.Margin.Bottom) needed = 0;
         if (Math.Abs(page.MinHeight - needed) > 1) page.MinHeight = needed;
     }
 
     private static void OnKeepHeightChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is not FrameworkElement element || (bool)element.GetValue(IsWiredProperty)) return;
+        if (d is not FrameworkElement element) return;
+        // Pages are fitted after a layout, and a new height on its own does not cause one.
+        FindOwner(element)?.InvalidateMeasure();
+        if ((bool)element.GetValue(IsWiredProperty)) return;
         element.SetValue(IsWiredProperty, true);
 
         PageScroller? owner = null;
-        element.Loaded += (_, _) =>
+        void Register()
         {
             owner?._kept.Remove(element);
-            DependencyObject? parent = element;
-            while (parent is not null and not PageScroller) parent = VisualTreeHelper.GetParent(parent);
-            owner = parent as PageScroller;
+            owner = FindOwner(element);
             owner?._kept.Add(element);
-        };
+        }
+
+        element.Loaded += (_, _) => Register();
+        // The first value other than 0 can arrive long after loading, when larger text is chosen
+        // while the page is open.
+        if (element.IsLoaded) Register();
         element.Unloaded += (_, _) =>
         {
             owner?._kept.Remove(element);
             owner = null;
         };
+    }
+
+    internal static PageScroller? FindOwner(DependencyObject element)
+    {
+        DependencyObject? parent = element;
+        while (parent is not null and not PageScroller) parent = VisualTreeHelper.GetParent(parent);
+        return parent as PageScroller;
     }
 }

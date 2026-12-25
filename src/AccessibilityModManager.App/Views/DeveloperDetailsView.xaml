@@ -146,6 +146,7 @@
         </WrapPanel>
 
         <TextBlock Grid.Row="4"
+                   controls:PinnedStatus.IsSource="True"
                    Text="{Binding StatusMessage}"
                    controls:LiveRegion.Announcement="{Binding StatusAnnouncement}"
                    TextWrapping="Wrap"

@@ -55,8 +55,8 @@
         </Style>
     </Window.Resources>
 
-    <controls:PageScroller Padding="16">
-    <Grid>
+    <controls:PageScroller>
+    <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>

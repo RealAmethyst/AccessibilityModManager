@@ -38,7 +38,7 @@ public static class AppWindow
         {
             if (original.IsEmpty || display.Scale == scale) return;
             scale = display.Scale;
-            var screen = SystemParameters.WorkArea;
+            var screen = WorkAreaOf(window.IsLoaded ? window : Application.Current?.MainWindow);
             var room = Application.Current?.MainWindow is { IsLoaded: true } main && main != window
                 ? new Size(Math.Min(main.ActualWidth, screen.Width), Math.Min(main.ActualHeight, screen.Height))
                 : screen.Size;
@@ -69,6 +69,24 @@ public static class AppWindow
         window.Closed += (_, _) => display.Changed -= OnDisplayChanged;
     }
 
+    /// <summary>
+    /// The usable area of the monitor a window is on, in WPF units. SystemParameters.WorkArea only
+    /// knows the main monitor, and would pull a dialog over to it.
+    /// </summary>
+    public static Rect WorkAreaOf(Window? window)
+    {
+        if (window is null || PresentationSource.FromVisual(window) is not HwndSource { CompositionTarget: { } target } source)
+            return SystemParameters.WorkArea;
+
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(MonitorFromWindow(source.Handle, NearestMonitor), ref info)) return SystemParameters.WorkArea;
+
+        var toUnits = target.TransformFromDevice;
+        return new Rect(
+            toUnits.Transform(new Point(info.Work.Left, info.Work.Top)),
+            toUnits.Transform(new Point(info.Work.Right, info.Work.Bottom)));
+    }
+
     private static void ColourTitleBar(Window window, DisplaySettingsService display)
     {
         var handle = new WindowInteropHelper(window).Handle;
@@ -82,4 +100,28 @@ public static class AppWindow
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    private const uint NearestMonitor = 2;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
 }

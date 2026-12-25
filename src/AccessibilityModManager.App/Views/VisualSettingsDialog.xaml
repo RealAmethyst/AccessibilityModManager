@@ -27,7 +27,7 @@
                            AutomationProperties.HeadingLevel="Level1"
                            Margin="0,0,0,8"/>
 
-                <TextBlock Text="A Windows contrast theme is on, so its colors are used. Your theme choice applies when it is turned off."
+                <TextBlock Text="{Binding ContrastThemeNote}"
                            TextWrapping="Wrap" Margin="0,0,0,8"
                            Visibility="{Binding IsWindowsContrastThemeOn, Converter={StaticResource BoolToVisConverter}}"/>
 
@@ -36,6 +36,7 @@
                           ItemsSource="{Binding Themes}"
                           SelectedItem="{Binding SelectedTheme}"
                           AutomationProperties.Name="Theme"
+                          AutomationProperties.HelpText="{Binding ContrastThemeNote}"
                           Margin="0,0,0,12"/>
 
                 <Label Content="Text _size" Target="{Binding ElementName=TextSizeCombo}" Padding="0,4"/>

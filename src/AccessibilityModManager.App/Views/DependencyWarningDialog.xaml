@@ -16,8 +16,8 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Dependencies">
 
-    <controls:PageScroller Padding="16">
-    <Grid>
+    <controls:PageScroller>
+    <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -40,6 +40,7 @@
 
         <TextBlock Grid.Row="2"
                    Text="Components to install:"
+                   TextWrapping="Wrap"
                    FontWeight="{DynamicResource TextWeightTitle}"
                    AutomationProperties.HeadingLevel="Level2"
                    Margin="0,0,0,8"/>
@@ -65,7 +66,7 @@
                 <DataTemplate DataType="{x:Type vm:DependencyPromptItemViewModel}">
                     <StackPanel>
                         <controls:WrapRow>
-                            <TextBlock Text="{Binding Heading}" FontWeight="Bold" FontSize="{DynamicResource TextSizeLead}"/>
+                            <TextBlock Text="{Binding Heading}" TextWrapping="Wrap" FontWeight="Bold" FontSize="{DynamicResource TextSizeLead}"/>
                             <TextBlock Text="  (needs administrator)"
                                        Foreground="{DynamicResource WarningBrush}"
                                        FontWeight="Bold"

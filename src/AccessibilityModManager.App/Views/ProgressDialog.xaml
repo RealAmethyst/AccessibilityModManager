@@ -18,8 +18,8 @@
         controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Progress">
 
-    <controls:PageScroller Padding="20">
-    <Grid>
+    <controls:PageScroller>
+    <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -52,6 +52,7 @@
              Everything else here is readable but silent. -->
         <TextBlock Grid.Row="2"
                    controls:LiveRegion.Text="{Binding StepDescription}"
+                   TextWrapping="Wrap"
                    Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
                    AutomationProperties.LiveSetting="Polite"/>
 
@@ -59,6 +60,7 @@
              both spoke the same sentence twice. -->
         <TextBlock Grid.Row="3"
                    Text="{Binding ScriptStatusHeader}"
+                   TextWrapping="Wrap"
                    FontWeight="{DynamicResource TextWeightTitle}"
                    AutomationProperties.HeadingLevel="Level2"
                    Visibility="{Binding IsScriptRunning, Converter={StaticResource BoolToVisConverter}}"

@@ -20,6 +20,7 @@ public partial class VisualSettingsDialog : Window
         Closed += (_, _) =>
         {
             if (!_saved) _vm.Revert();
+            _vm.Detach();
         };
     }
 

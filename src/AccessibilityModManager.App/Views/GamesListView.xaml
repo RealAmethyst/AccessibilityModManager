@@ -99,6 +99,7 @@
 
         <!-- Always shown; spoken only when the view model marks it worth interrupting for. -->
         <TextBlock Grid.Row="2"
+                   controls:PinnedStatus.IsSource="True"
                    Text="{Binding StatusMessage}"
                    controls:LiveRegion.Announcement="{Binding StatusAnnouncement}"
                    TextWrapping="Wrap"

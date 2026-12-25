@@ -155,8 +155,7 @@ public sealed class DisplaySettingsService : IDisposable
 
     private static void AddText(ResourceDictionary d, VisualSettings settings, double scale)
     {
-        // At 100% the body keeps whatever message font size Windows reports, as it always has.
-        d["TextSizeBody"] = scale == 1 ? SystemFonts.MessageFontSize : StockTextSize * scale;
+        d["TextSizeBody"] = BodyTextSize(SystemFonts.MessageFontSize, scale);
         d["TextSizeCode"] = 12 * scale;
         d["TextSizeDetail"] = 13 * scale;
         d["TextSizeLead"] = 14 * scale;
@@ -167,6 +166,13 @@ public sealed class DisplaySettingsService : IDisposable
         d["TextWeightBody"] = settings.BoldText ? FontWeights.Bold : SystemFonts.MessageFontWeight;
         d["TextWeightTitle"] = settings.BoldText ? FontWeights.Bold : FontWeights.SemiBold;
     }
+
+    /// <summary>
+    /// At 100% the body keeps whatever message font size Windows reports, as it always has. Windows
+    /// raises that with its own text size, so it is also the least a larger choice may give.
+    /// </summary>
+    public static double BodyTextSize(double windowsMessageSize, double scale) =>
+        scale == 1 ? windowsMessageSize : Math.Max(windowsMessageSize, StockTextSize * scale);
 
     private static void AddSpacing(ResourceDictionary d, bool larger, bool themed, double scale)
     {
@@ -203,22 +209,45 @@ public sealed class DisplaySettingsService : IDisposable
     /// </summary>
     private static void AddStockLists(ResourceDictionary d)
     {
-        static T Stock<T>() where T : Control, new()
-        {
-            var control = new T();
-            control.BeginInit();
-            control.EndInit();
-            return control;
-        }
-
-        var list = Stock<ListBox>();
-        var row = Stock<ListBoxItem>();
+        var list = StockControl<ListBox>();
+        var row = StockControl<ListBoxItem>();
         d["ListBackgroundBrush"] = list.Background;
         d["ListBorderBrush"] = list.BorderBrush;
         d["ListRowTemplate"] = row.Template;
         d["ListRowFocusVisual"] = row.FocusVisualStyle;
-        d["ListViewRowTemplate"] = Stock<ListViewItem>().Template;
+        d["ListViewRowTemplate"] = StockControl<ListViewItem>().Template;
     }
+
+    /// <summary>
+    /// A control as WPF itself draws it. A control outside any window still picks up the
+    /// application's styles and colours, and while a theme is being taken off those are the theme's,
+    /// so this one is given an empty style and Windows' own colours to look at instead.
+    /// </summary>
+    private static T StockControl<T>() where T : Control, new()
+    {
+        var control = new T { Style = new Style(typeof(T)) };
+        control.BeginInit();
+        foreach (var (key, brush) in WindowsBrushes()) control.Resources[key] = brush;
+        control.EndInit();
+        return control;
+    }
+
+    /// <summary>Every Windows colour the themes replace, as Windows has it.</summary>
+    private static IEnumerable<(ResourceKey Key, Brush Brush)> WindowsBrushes() =>
+    [
+        (SystemColors.WindowBrushKey, SystemColors.WindowBrush),
+        (SystemColors.WindowTextBrushKey, SystemColors.WindowTextBrush),
+        (SystemColors.ControlBrushKey, SystemColors.ControlBrush),
+        (SystemColors.ControlTextBrushKey, SystemColors.ControlTextBrush),
+        (SystemColors.ActiveBorderBrushKey, SystemColors.ActiveBorderBrush),
+        (SystemColors.ControlDarkBrushKey, SystemColors.ControlDarkBrush),
+        (SystemColors.GrayTextBrushKey, SystemColors.GrayTextBrush),
+        (SystemColors.HotTrackBrushKey, SystemColors.HotTrackBrush),
+        (SystemColors.HighlightBrushKey, SystemColors.HighlightBrush),
+        (SystemColors.HighlightTextBrushKey, SystemColors.HighlightTextBrush),
+        (SystemColors.InactiveSelectionHighlightBrushKey, SystemColors.InactiveSelectionHighlightBrush),
+        (SystemColors.InactiveSelectionHighlightTextBrushKey, SystemColors.InactiveSelectionHighlightTextBrush)
+    ];
 
     private static void AddStockControlSpacing(ResourceDictionary d)
     {
