@@ -65,18 +65,21 @@ public sealed class ThemedControlsTests
         Assert.Empty(found);
     }
 
-    [Theory]
-    [InlineData("VisualSettingsDialog.xaml")]
-    [InlineData("MessageDialog.xaml")]
-    public void Default_and_cancel_buttons_name_their_key(string view)
+    [Fact]
+    public void Default_and_cancel_buttons_name_their_key()
     {
         // Without a name WPF reports the raw character, and NVDA can read Escape as "symbol 1b".
-        var buttons = XDocument.Load(Path.Combine(AppFolder, "Views", view)).Descendants()
-            .Where(e => e.Name.LocalName == "Button")
-            .Where(e => view == "MessageDialog.xaml" || e.Attribute("IsDefault") is not null || e.Attribute("IsCancel") is not null)
+        // MessageDialog sets IsDefault and IsCancel in code, so all of its buttons count.
+        var buttons = Views().SelectMany(v => XDocument.Load(v).Descendants()
+                .Where(e => e.Name.LocalName == "Button")
+                .Where(e => Path.GetFileName(v) == "MessageDialog.xaml"
+                            || e.Attribute("IsDefault") is not null || e.Attribute("IsCancel") is not null)
+                .Select(e => (View: Path.GetFileName(v), Key: (string?)e.Attribute("AutomationProperties.AccessKey"))))
             .ToList();
-        Assert.NotEmpty(buttons);
-        Assert.All(buttons, b => Assert.False(string.IsNullOrEmpty((string?)b.Attribute("AutomationProperties.AccessKey"))));
+        Assert.True(buttons.Count >= 12, $"Only {buttons.Count} buttons found.");
+
+        var unnamed = buttons.Where(b => string.IsNullOrEmpty(b.Key)).Select(b => b.View);
+        Assert.Empty(unnamed);
     }
 
     [Fact]

@@ -77,6 +77,7 @@
                     Content="Skip for now"
                     Click="Skip_Click"
                     IsCancel="True"
+                    AutomationProperties.AccessKey="Escape"
                     IsDefault="True"
                     AutomationProperties.Name="Skip this update for now"
                     MinWidth="120"/>

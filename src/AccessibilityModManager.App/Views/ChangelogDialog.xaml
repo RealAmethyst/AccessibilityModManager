@@ -51,6 +51,7 @@
             <Button Content="Close"
                     Click="Close_Click"
                     IsCancel="True"
+                    AutomationProperties.AccessKey="Escape"
                     IsDefault="True"
                     AutomationProperties.Name="Close changelog"
                     MinWidth="80"/>

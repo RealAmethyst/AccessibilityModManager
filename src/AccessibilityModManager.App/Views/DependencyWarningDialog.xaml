@@ -92,6 +92,7 @@
                     Content="Cancel"
                     Click="Cancel_Click"
                     IsCancel="True"
+                    AutomationProperties.AccessKey="Escape"
                     IsDefault="True"
                     AutomationProperties.Name="Cancel"
                     MinWidth="100"/>

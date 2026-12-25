@@ -117,6 +117,7 @@
             <Button Content="Close"
                     Click="Close_Click"
                     IsCancel="True"
+                    AutomationProperties.AccessKey="Escape"
                     AutomationProperties.Name="Close"
                     MinWidth="80"/>
         </controls:WrapRow>
