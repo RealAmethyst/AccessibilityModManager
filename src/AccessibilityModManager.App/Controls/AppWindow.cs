@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using AccessibilityModManager.App.Services;
 
 namespace AccessibilityModManager.App.Controls;
@@ -64,7 +65,11 @@ public static class AppWindow
             original = new Size(window.Width, window.Height);
             Resize();
         };
-        window.SourceInitialized += (_, _) => ColourTitleBar(window, display);
+        window.SourceInitialized += (_, _) =>
+        {
+            ColourTitleBar(window, display);
+            if (LooksDark(display)) HideUntilDrawn(window);
+        };
         display.Changed += OnDisplayChanged;
         window.Closed += (_, _) => display.Changed -= OnDisplayChanged;
     }
@@ -87,6 +92,40 @@ public static class AppWindow
             toUnits.Transform(new Point(info.Work.Right, info.Work.Bottom)));
     }
 
+    /// <summary>True for our dark themes, and for a dark Windows contrast theme.</summary>
+    private static bool LooksDark(DisplaySettingsService display) =>
+        display.Palette?.IsDark
+        ?? (DisplaySettingsService.IsWindowsContrastThemeOn
+            && SystemColors.WindowColor is var c && c.R + c.G + c.B < 3 * 128);
+
+    /// <summary>
+    /// Windows shows a new window before WPF has drawn in it, and shows it white. On a dark theme
+    /// that is a bright flash each time a window opens, which is unpleasant for many people and
+    /// harmful to some. So the window is kept off the screen until its first picture is ready. It
+    /// is open in every other way meanwhile: it takes focus, and screen readers see it as usual.
+    /// </summary>
+    private static void HideUntilDrawn(Window window)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        var on = 1;
+        if (DwmSetWindowAttribute(handle, Cloak, ref on, sizeof(int)) != 0) return;
+
+        // In case the first picture is never reported, the window must still appear.
+        var limit = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(1) };
+
+        void Reveal(object? sender, EventArgs e)
+        {
+            limit.Stop();
+            window.ContentRendered -= Reveal;
+            var off = 0;
+            _ = DwmSetWindowAttribute(handle, Cloak, ref off, sizeof(int));
+        }
+
+        limit.Tick += Reveal;
+        window.ContentRendered += Reveal;
+        limit.Start();
+    }
+
     private static void ColourTitleBar(Window window, DisplaySettingsService display)
     {
         var handle = new WindowInteropHelper(window).Handle;
@@ -97,6 +136,7 @@ public static class AppWindow
     }
 
     private const int UseImmersiveDarkMode = 20;
+    private const int Cloak = 13;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
