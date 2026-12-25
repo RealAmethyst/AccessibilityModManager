@@ -592,9 +592,10 @@ internal static class HeadlessCommand
                 return;
             }
             var bucket = (int)(value.Percentage / 10);
-            if (bucket <= lastBucket) return;
+            if (bucket == lastBucket) return;
+            var restarted = bucket < lastBucket;
             lastBucket = bucket;
-            output.Progress($"Downloading package, {Math.Min(bucket * 10, 100)} percent.", Math.Min(bucket * 10, 100));
+            output.Progress(restarted ? value.StatusText : $"Downloading package, {Math.Min(bucket * 10, 100)} percent.", Math.Min(bucket * 10, 100));
         }
     }
 

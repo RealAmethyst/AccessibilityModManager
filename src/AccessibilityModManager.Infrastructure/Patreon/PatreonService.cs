@@ -239,6 +239,13 @@ public sealed class PatreonService
         !IsCampaignOwner(gate.CampaignId) &&
         !IsEntitled(gate);
 
+    /// <summary>The signed-in user's current token, refreshed when it is due, or null when signed out.</summary>
+    public async Task<string?> GetAccessTokenAsync(CancellationToken ct)
+    {
+        await EnsureFreshTokenAsync(_sessionGeneration, ct);
+        return _currentAccount?.AccessToken;
+    }
+
     /// <summary>
     /// Download a gated release from the author's own download server, passing the user's
     /// Patreon access token in <c>Authorization: Bearer ...</c>. The server validates the

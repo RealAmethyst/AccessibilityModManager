@@ -123,6 +123,7 @@ Third-party authors use the cross-platform CLI described below. Amethyst maintai
 - **Install / update / uninstall** with one click. Files removed at uninstall come back from a per-install backup; replaced files are restored to their original bytes.
 - **Dependency updates on Play**: Windows and Linux compare the published dependency URL and SHA-256 with the installed record and prompt before downloading an update, even if the mod version is unchanged. The network check has a five-second limit. Portable emulator updates preserve unrelated files and back up replacements. Older emulator installations need one update to establish their download record.
 - **Dependency checks** before install: the manager automatically installs dependencies when a mod needs MelonLoader, BepInEx ETC. Developers must specify this
+- **Privacy:** downloading a mod hosted on accessibilitymods.com sends a random ID made for your installation. The service keeps it with the download history for 30 days, to limit misuse. It contains nothing about you or your computer. Mods hosted elsewhere, such as on GitHub, don't use it.
 
 ---
 

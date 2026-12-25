@@ -668,7 +668,7 @@ public sealed class PluginRepoClient : IPluginRepoClient
         var buffer = new byte[81920];
         int bytesRead;
 
-        while ((bytesRead = await contentStream.ReadAsync(buffer, ct)) > 0)
+        while ((bytesRead = await ReadBodyAsync(contentStream, buffer, ct)) > 0)
         {
             await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
             downloadedBytes += bytesRead;
@@ -687,6 +687,19 @@ public sealed class PluginRepoClient : IPluginRepoClient
 
         _logger.Information("Download complete: {Bytes} bytes", downloadedBytes);
         return destFile;
+    }
+
+    /// <summary>
+    /// Reads from the connection, reporting every failure of it as an <see cref="HttpIOException"/>
+    /// so a caller can tell a dropped connection from a problem writing the file.
+    /// </summary>
+    private static async Task<int> ReadBodyAsync(Stream body, byte[] buffer, CancellationToken ct)
+    {
+        try { return await body.ReadAsync(buffer, ct); }
+        catch (IOException ex) when (ex is not HttpIOException)
+        {
+            throw new HttpIOException(HttpRequestError.Unknown, ex.Message, ex);
+        }
     }
 
     public async Task<bool> VerifySha256Async(string filePath, string expectedHash, CancellationToken ct = default)

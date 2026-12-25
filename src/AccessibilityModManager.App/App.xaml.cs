@@ -88,6 +88,11 @@ public partial class App : Application
             PatreonAppRegistry.Manager,
             sp.GetRequiredService<ILogger>()));
         services.AddSingleton<PatreonService>();
+        services.AddSingleton(sp => new PackageDownloader(
+            sp.GetRequiredService<IPluginRepoClient>(),
+            sp.GetRequiredService<HttpClient>(),
+            sp.GetRequiredService<PatreonService>(),
+            sp.GetRequiredService<ILogger>()));
 
         // Infrastructure — detection
         services.AddSingleton<IGameVerifier, GameVerifier>();
@@ -261,6 +266,7 @@ public partial class App : Application
     {
         return new GameDetailsViewModel(
             sp.GetRequiredService<IPluginRepoClient>(),
+            sp.GetRequiredService<PackageDownloader>(),
             sp.GetRequiredService<IInstallerEngine>(),
             sp.GetRequiredService<IReceiptStore>(),
             sp.GetRequiredService<IDependencyChecker>(),

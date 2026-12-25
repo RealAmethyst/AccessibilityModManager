@@ -16,6 +16,7 @@ namespace AccessibilityModManager.App.ViewModels;
 public partial class GameDetailsViewModel : ObservableObject
 {
     private readonly IPluginRepoClient _repoClient;
+    private readonly PackageDownloader _packages;
     private readonly PluginDirectoryClient? _directory;
     private readonly IPluginRegistryClient? _registryClient;
     private string _dependencyCatalogNotice = "";
@@ -157,6 +158,7 @@ public partial class GameDetailsViewModel : ObservableObject
 
     public GameDetailsViewModel(
         IPluginRepoClient repoClient,
+        PackageDownloader packages,
         IInstallerEngine installerEngine,
         IReceiptStore receiptStore,
         IDependencyChecker dependencyChecker,
@@ -181,6 +183,7 @@ public partial class GameDetailsViewModel : ObservableObject
         _navigateToDeveloper = navigateToDeveloper;
         _directory = directory;
         _repoClient = repoClient;
+        _packages = packages;
         _registryClient = registryClient;
         _installerEngine = installerEngine;
         _receiptStore = receiptStore;
@@ -1038,7 +1041,7 @@ public partial class GameDetailsViewModel : ObservableObject
                     {
                         // Every gated case was resolved above (creator picker, author server,
                         // or manual pick) — reaching here means a plain public release.
-                        downloadedFile = await _repoClient.DownloadPackageAsync(
+                        downloadedFile = await _packages.DownloadAsync(
                             release.PackageUrl!, tempZip, progress, innerCt);
                     }
 
@@ -1088,6 +1091,11 @@ public partial class GameDetailsViewModel : ObservableObject
             var names = string.Join(", ", ex.Blockers.Select(b => b.Dependency.Id));
             StatusMessage = $"Cannot {verb.ToLowerInvariant()} — install required dependencies first: {names}. " +
                             "Open the Dependencies section below and use Fix.";
+        }
+        catch (DownloadFailedException ex)
+        {
+            _logger.Error(ex, "{Verb} could not download {PluginId}/{GameId}", verb, release.PluginId, GameId);
+            StatusMessage = $"{verb} failed. {ex.Message}";
         }
         catch (Exception ex)
         {

@@ -1073,9 +1073,10 @@ internal sealed class MainWindow : Window
                     return;
                 }
                 var bucket = (int)(step.Percentage / 10);
-                if (bucket <= lastBucket) return;
+                if (bucket == lastBucket) return;
+                var restarted = bucket < lastBucket;
                 lastBucket = bucket;
-                detailsStatus.Text = $"Downloading package, {Math.Min(bucket * 10, 100)} percent.";
+                detailsStatus.Text = restarted ? step.StatusText : $"Downloading package, {Math.Min(bucket * 10, 100)} percent.";
             });
             var host = new DependencyDialogHost(this, message => detailsStatus.Text = message, logger);
             await new LinuxModInstaller(httpClient, logger).InstallAsync(mod, release,

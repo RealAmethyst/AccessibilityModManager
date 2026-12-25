@@ -90,7 +90,8 @@ public sealed class LinuxModInstaller(HttpClient httpClient, ILogger logger)
                     throw new InvalidOperationException("Choose the Patreon package ZIP before installing.");
             }
             else if (release.PackageUrl is not null)
-                await repo.DownloadPackageAsync(release.PackageUrl, packagePath, progress, ct);
+                await new PackageDownloader(repo, httpClient, patreon, logger)
+                    .DownloadAsync(release.PackageUrl, packagePath, progress, ct);
             else
                 throw new InvalidOperationException("This release has no package address.");
             if (!await repo.VerifySha256Async(packagePath, release.Sha256, ct))

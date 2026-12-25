@@ -22,4 +22,5 @@
     <Version>2.0.24</Version>
   </PropertyGroup>
 
+  <Import Project="$(ManagerBuildExtension)" Condition="'$(ManagerBuildExtension)' != ''" />
 </Project>
