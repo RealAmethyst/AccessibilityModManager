@@ -19,7 +19,9 @@
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HotTrackBrushKey}}"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Padding" Value="0"/>
+            <Setter Property="MinHeight" Value="{DynamicResource MinTargetSize}"/>
+            <Setter Property="MinWidth" Value="{DynamicResource MinTargetSize}"/>
+            <Setter Property="Padding" Value="{DynamicResource LinkPadding}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">

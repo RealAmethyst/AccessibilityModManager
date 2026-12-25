@@ -1,0 +1,287 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using AccessibilityModManager.App.Controls;
+using AccessibilityModManager.App.Themes;
+using AccessibilityModManager.Core.Models;
+using Microsoft.Win32;
+
+namespace AccessibilityModManager.App.Services;
+
+/// <summary>
+/// The one place that applies the Visual settings. Views only name resources; this decides what
+/// those resources are.
+///
+/// <para>With the Original theme the stock WPF controls are left alone. The other themes replace
+/// Windows' named colours and add <c>Themes/ThemedControls.xaml</c>, because the stock control
+/// templates have light colours built in. A Windows contrast theme always wins: the stock controls
+/// already follow it, so our colours are taken out of the way.</para>
+/// </summary>
+public sealed class DisplaySettingsService : IDisposable
+{
+    private const double StockTextSize = 12;
+
+    private readonly ResourceDictionary _resources;
+    private ResourceDictionary? _applied;
+    private bool _listening;
+    private bool _appliedInContrastTheme;
+
+    public DisplaySettingsService(ResourceDictionary resources) => _resources = resources;
+
+    /// <summary>What is on screen now, which during a preview is not yet what is saved.</summary>
+    public VisualSettings Current { get; private set; } = new();
+
+    /// <summary>Null when the stock look is in use, by choice or because of a Windows contrast theme.</summary>
+    public ThemePalette? Palette { get; private set; }
+
+    public double Scale { get; private set; } = 1;
+
+    /// <summary>
+    /// True when nothing about the look has been changed. Standard Windows message boxes are kept
+    /// in that case, so people who never open Visual settings lose nothing they are used to.
+    /// </summary>
+    public bool IsStockLook =>
+        Palette is null && Scale == 1 && !Current.BoldText && !Current.StrongFocusOutline && !Current.LargerSpacing;
+
+    public static bool IsWindowsContrastThemeOn => SystemParameters.HighContrast;
+
+    /// <summary>Raised after the resources have been replaced.</summary>
+    public event Action? Changed;
+
+    public void Apply(VisualSettings? settings)
+    {
+        Current = (settings ?? new VisualSettings()).Normalized();
+        Palette = ResolvePalette(Current.Theme!, IsWindowsContrastThemeOn, WindowsUsesDarkApps());
+        Scale = (Current.FollowWindowsTextSize ? WindowsTextSizePercent() : Current.TextSizePercent) / 100.0;
+
+        _appliedInContrastTheme = IsWindowsContrastThemeOn;
+
+        var next = BuildResources(Current, Palette, Scale);
+        // One replacement rather than remove-then-add, so there is never a moment without resources.
+        var index = _applied is null ? -1 : _resources.MergedDictionaries.IndexOf(_applied);
+        if (index >= 0) _resources.MergedDictionaries[index] = next;
+        else _resources.MergedDictionaries.Add(next);
+        _applied = next;
+
+        FocusOutline.IsEnabled = Current.StrongFocusOutline;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Follow theme, contrast and text size changes made in Windows while the app is open.</summary>
+    public void ListenToWindows()
+    {
+        if (_listening) return;
+        _listening = true;
+        SystemEvents.UserPreferenceChanged += OnWindowsPreferenceChanged;
+    }
+
+    public void Dispose()
+    {
+        if (!_listening) return;
+        _listening = false;
+        SystemEvents.UserPreferenceChanged -= OnWindowsPreferenceChanged;
+    }
+
+    private void OnWindowsPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category is not (UserPreferenceCategory.General or UserPreferenceCategory.Accessibility
+            or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle or UserPreferenceCategory.Window))
+            return;
+
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            // Windows sends these in bursts, and for many unrelated settings.
+            var palette = ResolvePalette(Current.Theme!, IsWindowsContrastThemeOn, WindowsUsesDarkApps());
+            var scale = (Current.FollowWindowsTextSize ? WindowsTextSizePercent() : Current.TextSizePercent) / 100.0;
+            // While a contrast theme is on, or as it goes off, the stock colours themselves change.
+            if (palette != Palette || scale != Scale || IsWindowsContrastThemeOn || _appliedInContrastTheme)
+                Apply(Current);
+        });
+    }
+
+    public static ThemePalette? ResolvePalette(string theme, bool windowsContrastTheme, bool windowsUsesDark)
+    {
+        if (windowsContrastTheme) return null;
+        return theme switch
+        {
+            VisualSettings.ThemeWindows => windowsUsesDark ? ThemePalette.Dark : ThemePalette.Light,
+            VisualSettings.ThemeLight => ThemePalette.Light,
+            VisualSettings.ThemeDark => ThemePalette.Dark,
+            VisualSettings.ThemeHighContrastLight => ThemePalette.HighContrastLight,
+            VisualSettings.ThemeHighContrastDark => ThemePalette.HighContrastDark,
+            _ => null
+        };
+    }
+
+    private static ResourceDictionary BuildResources(VisualSettings settings, ThemePalette? palette, double scale)
+    {
+        var d = new ResourceDictionary();
+        AddText(d, settings, scale);
+        AddSpacing(d, settings.LargerSpacing, themed: palette is not null, scale);
+
+        if (palette is null)
+        {
+            AddStockColours(d);
+            AddStockLists(d);
+            if (settings.LargerSpacing) AddStockControlSpacing(d);
+        }
+        else
+        {
+            AddPalette(d, palette);
+            var controls = new ResourceDictionary
+            {
+                Source = new Uri("/AccessibilityModManager.App;component/Themes/ThemedControls.xaml", UriKind.Relative)
+            };
+            d.MergedDictionaries.Add(controls);
+            // Both kinds of list share one themed row; the stock look has one for each.
+            d["ListViewRowTemplate"] = controls["ListRowTemplate"];
+            d["ListRowFocusVisual"] = controls["ThemedItemFocusVisual"];
+        }
+        return d;
+    }
+
+    private static void AddText(ResourceDictionary d, VisualSettings settings, double scale)
+    {
+        // At 100% the body keeps whatever message font size Windows reports, as it always has.
+        d["TextSizeBody"] = scale == 1 ? SystemFonts.MessageFontSize : StockTextSize * scale;
+        d["TextSizeCode"] = 12 * scale;
+        d["TextSizeDetail"] = 13 * scale;
+        d["TextSizeLead"] = 14 * scale;
+        d["TextSizeCardTitle"] = 16 * scale;
+        d["TextSizeSmallHeading"] = 18 * scale;
+        d["TextSizeDialogHeading"] = 20 * scale;
+        d["TextSizePageHeading"] = 24 * scale;
+        d["TextWeightBody"] = settings.BoldText ? FontWeights.Bold : SystemFonts.MessageFontWeight;
+        d["TextWeightTitle"] = settings.BoldText ? FontWeights.Bold : FontWeights.SemiBold;
+    }
+
+    private static void AddSpacing(ResourceDictionary d, bool larger, bool themed, double scale)
+    {
+        d["CardPadding"] = new Thickness(larger ? 20 : 12);
+        d["ControlPadding"] = larger ? new Thickness(16, 8, 16, 8) : new Thickness(8, 3, 8, 3);
+        d["ItemPadding"] = larger ? new Thickness(8, 8, 8, 8) : new Thickness(4, 1, 4, 1);
+        d["LinkPadding"] = larger ? new Thickness(4, 8, 4, 8) : new Thickness(0);
+        // 24 is the smallest target WCAG 2.2 allows (2.5.8). The stock look is left as it is.
+        d["MinTargetSize"] = larger ? 36.0 : themed ? 24.0 : 0.0;
+        d["ScrollBarSize"] = larger ? 24.0 : 17.0;
+        d["SettingsMaxWidth"] = 600 * scale;
+        d["CheckBoxSize"] = Math.Round(14 * scale * (larger ? 1.25 : 1));
+        // Below these heights a page scrolls as a whole instead of squeezing its buttons out of view.
+        d["PageMinHeight"] = scale == 1 && !larger ? 0.0 : 340 * scale;
+        d["DialogMinHeight"] = scale == 1 && !larger ? 0.0 : 260 * scale;
+    }
+
+    /// <summary>Only what our own views name. The stock controls bring their own colours.</summary>
+    private static void AddStockColours(ResourceDictionary d)
+    {
+        var contrast = IsWindowsContrastThemeOn;
+        d["WarningBrush"] = contrast ? SystemColors.WindowTextBrush : Brushes.DarkRed;
+        d["CodeBackgroundBrush"] = contrast ? SystemColors.WindowBrush : Frozen(Color.FromRgb(245, 245, 245));
+        d["QuoteBorderBrush"] = contrast ? SystemColors.WindowTextBrush : Frozen(Color.FromRgb(200, 200, 200));
+        d["FocusBrush"] = contrast ? SystemColors.WindowTextBrush : Frozen(ThemePalette.Light.Focus);
+        d["FocusEdgeBrush"] = contrast ? SystemColors.WindowBrush : Brushes.White;
+    }
+
+    /// <summary>
+    /// The stock look of lists and their rows. The views' own list styles name these resources, and
+    /// a name that resolves to nothing would erase the border and the focus rectangle rather than
+    /// leave the stock ones, so the stock values are read from real controls.
+    /// </summary>
+    private static void AddStockLists(ResourceDictionary d)
+    {
+        static T Stock<T>() where T : Control, new()
+        {
+            var control = new T();
+            control.BeginInit();
+            control.EndInit();
+            return control;
+        }
+
+        var list = Stock<ListBox>();
+        var row = Stock<ListBoxItem>();
+        d["ListBackgroundBrush"] = list.Background;
+        d["ListBorderBrush"] = list.BorderBrush;
+        d["ListRowTemplate"] = row.Template;
+        d["ListRowFocusVisual"] = row.FocusVisualStyle;
+        d["ListViewRowTemplate"] = Stock<ListViewItem>().Template;
+    }
+
+    private static void AddStockControlSpacing(ResourceDictionary d)
+    {
+        void Pad(Type type, string key)
+        {
+            var style = new Style(type);
+            style.Setters.Add(new Setter(Control.PaddingProperty, d[key]));
+            style.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, d["MinTargetSize"]));
+            d[type] = style;
+        }
+
+        Pad(typeof(Button), "ControlPadding");
+        Pad(typeof(ComboBox), "ControlPadding");
+        Pad(typeof(ComboBoxItem), "ItemPadding");
+        Pad(typeof(TabItem), "ControlPadding");
+        Pad(typeof(ListBoxItem), "ItemPadding");
+    }
+
+    private static void AddPalette(ResourceDictionary d, ThemePalette p)
+    {
+        var window = Frozen(p.Window);
+        var text = Frozen(p.Text);
+        var border = Frozen(p.Border);
+
+        // Windows' own names, which the views and the stock templates already look up.
+        d[SystemColors.WindowBrushKey] = window;
+        d[SystemColors.WindowTextBrushKey] = text;
+        d[SystemColors.ControlBrushKey] = window;
+        d[SystemColors.ControlTextBrushKey] = text;
+        d[SystemColors.ActiveBorderBrushKey] = border;
+        d[SystemColors.ControlDarkBrushKey] = border;
+        d[SystemColors.GrayTextBrushKey] = Frozen(p.SecondaryText);
+        d[SystemColors.HotTrackBrushKey] = Frozen(p.Link);
+        d[SystemColors.HighlightBrushKey] = Frozen(p.Selected);
+        d[SystemColors.HighlightTextBrushKey] = text;
+        d[SystemColors.InactiveSelectionHighlightBrushKey] = Frozen(p.Selected);
+        d[SystemColors.InactiveSelectionHighlightTextBrushKey] = text;
+
+        d["ListBorderBrush"] = border;
+        d["ListBackgroundBrush"] = Frozen(p.Surface);
+        d["SurfaceBrush"] = Frozen(p.Surface);
+        d["DisabledTextBrush"] = Frozen(p.DisabledText);
+        d["WarningBrush"] = Frozen(p.Warning);
+        d["CodeBackgroundBrush"] = Frozen(p.Surface);
+        d["QuoteBorderBrush"] = border;
+        d["FocusBrush"] = Frozen(p.Focus);
+        d["FocusEdgeBrush"] = window;
+        d["AccentBrush"] = Frozen(p.Accent);
+        d["ButtonBrush"] = Frozen(p.Button);
+        d["ButtonHoverBrush"] = Frozen(p.ButtonHover);
+    }
+
+    private static SolidColorBrush Frozen(Color colour)
+    {
+        var brush = new SolidColorBrush(colour);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static bool WindowsUsesDarkApps() =>
+        ReadUserNumber(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme") == 0;
+
+    private static int WindowsTextSizePercent() =>
+        Math.Clamp(ReadUserNumber(@"Software\Microsoft\Accessibility", "TextScaleFactor") ?? 100,
+            VisualSettings.MinTextSize, VisualSettings.MaxTextSize);
+
+    private static int? ReadUserNumber(string path, string name)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(path);
+            return key?.GetValue(name) as int?;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException
+                                       or System.IO.IOException)
+        {
+            return null;
+        }
+    }
+}

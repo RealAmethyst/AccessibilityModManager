@@ -13,9 +13,13 @@
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResizeWithGrip"
         ShowInTaskbar="False"
+        FontSize="{DynamicResource TextSizeBody}"
+        FontWeight="{DynamicResource TextWeightBody}"
+        controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Progress">
 
-    <Grid Margin="20">
+    <controls:PageScroller Padding="20" MinPageHeight="{DynamicResource DialogMinHeight}">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -32,7 +36,7 @@
         <TextBlock Grid.Row="0"
                    Text="{Binding Message}"
                    TextWrapping="Wrap"
-                   FontSize="14"
+                   FontSize="{DynamicResource TextSizeLead}"
                    Margin="0,0,0,12"/>
 
         <ProgressBar Grid.Row="1"
@@ -55,7 +59,7 @@
              both spoke the same sentence twice. -->
         <TextBlock Grid.Row="3"
                    Text="{Binding ScriptStatusHeader}"
-                   FontWeight="SemiBold"
+                   FontWeight="{DynamicResource TextWeightTitle}"
                    AutomationProperties.HeadingLevel="Level2"
                    Visibility="{Binding IsScriptRunning, Converter={StaticResource BoolToVisConverter}}"
                    Margin="0,12,0,4"/>
@@ -69,7 +73,7 @@
                  VerticalScrollBarVisibility="Auto"
                  HorizontalScrollBarVisibility="Auto"
                  FontFamily="Consolas"
-                 FontSize="12"
+                 FontSize="{DynamicResource TextSizeCode}"
                  TextChanged="OutputBox_TextChanged"
                  AutomationProperties.Name="Script output"
                  Visibility="{Binding IsScriptRunning, Converter={StaticResource BoolToVisConverter}}"/>
@@ -83,4 +87,5 @@
                 MinWidth="80"
                 Margin="0,12,0,0"/>
     </Grid>
+    </controls:PageScroller>
 </Window>

@@ -84,4 +84,7 @@ public sealed class AppConfig
     public List<string> SelectedTagFilters { get; set; } = [];
     public List<string> SelectedLanguageFilters { get; set; } = [];
     public List<string> SelectedAuthorFilters { get; set; } = [];
+
+    /// <summary>Theme, text size and the other choices in the Visual settings dialog.</summary>
+    public VisualSettings? Visual { get; set; } = new();
 }

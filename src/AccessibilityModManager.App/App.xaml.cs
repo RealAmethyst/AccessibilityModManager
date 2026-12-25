@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Windows;
+using AccessibilityModManager.App.Controls;
 using AccessibilityModManager.App.Services;
 using AccessibilityModManager.App.ViewModels;
 using AccessibilityModManager.App.Views;
@@ -28,11 +29,20 @@ public partial class App : Application
         ConfigureServices(services);
         _serviceProvider = services.BuildServiceProvider();
 
+        // Before any window exists, so nothing is ever drawn in the wrong theme. Run on another thread
+        // because this one can't process the load's continuations while it waits.
+        var display = _serviceProvider.GetRequiredService<DisplaySettingsService>();
+        var startupConfig = _serviceProvider.GetRequiredService<IConfigService>();
+        display.Apply(Task.Run(startupConfig.LoadAsync).GetAwaiter().GetResult().Visual);
+        display.ListenToWindows();
+        AppWindow.Display = display;
+
         // Hydrate any saved Patreon session before the UI mounts so visibility filters
         // (which depend on entitlement) start with the right state.
         _ = _serviceProvider.GetRequiredService<PatreonService>().LoadAsync();
 
         var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
+        if (display.Current.OpenMaximized) mainWindow.WindowState = WindowState.Maximized;
         mainWindow.Show();
 
         // Surface a recovered-from-corruption settings load once at startup. A silent reset hides
@@ -46,7 +56,7 @@ public partial class App : Application
             {
                 configService.AcknowledgeLoadProblem();
                 await Current.Dispatcher.InvokeAsync(() =>
-                    MessageBox.Show(Current.MainWindow, problem, "Settings problem detected",
+                    MessageDialog.Show(Current.MainWindow, problem, "Settings problem detected",
                         MessageBoxButton.OK, MessageBoxImage.Warning));
             }
         });
@@ -106,6 +116,8 @@ public partial class App : Application
         services.AddSingleton<IAsciiPathShimService, AsciiPathShimService>();
         services.AddSingleton<IInstallerEngine, InstallerEngine>();
 
+        services.AddSingleton(_ => new DisplaySettingsService(Current.Resources));
+
         // ViewModels
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<ProgressDialogViewModel>();
@@ -113,6 +125,13 @@ public partial class App : Application
         services.AddTransient<MainViewModel>(sp =>
         {
             var settingsVm = sp.GetRequiredService<SettingsViewModel>();
+            settingsVm.ShowVisualSettings = () => new VisualSettingsDialog(new VisualSettingsViewModel(
+                sp.GetRequiredService<DisplaySettingsService>(),
+                sp.GetRequiredService<IConfigService>(),
+                sp.GetRequiredService<ILogger>()))
+            {
+                Owner = Current.MainWindow
+            }.ShowDialog();
 
             MainViewModel? mainVm = null;
 
@@ -136,7 +155,8 @@ public partial class App : Application
                     dialog.ShowDialog();
                     return dialog.UserAccepted;
                 },
-                confirmRemove: name => MessageBox.Show(
+                confirmRemove: name => MessageDialog.Show(
+                    null,
                     $"Remove {name}?" + Environment.NewLine + Environment.NewLine +
                     "You will stop getting new mods and updates from this source. Mods you have " +
                     "already installed from it stay installed, and you can still uninstall them.",
@@ -477,11 +497,8 @@ public partial class App : Application
     /// </summary>
     private static void ShowInfoDialog(string title, string message)
     {
-        var owner = Application.Current?.MainWindow;
-        if (owner != null)
-            MessageBox.Show(owner, message, title, MessageBoxButton.OK, MessageBoxImage.Information);
-        else
-            MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageDialog.Show(Application.Current?.MainWindow, message, title,
+            MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     /// <summary>
@@ -490,11 +507,8 @@ public partial class App : Application
     /// </summary>
     private static bool ConfirmDialog(string title, string message)
     {
-        var owner = Application.Current?.MainWindow;
-        var result = owner != null
-            ? MessageBox.Show(owner, message, title, MessageBoxButton.YesNo, MessageBoxImage.Question)
-            : MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Question);
-        return result == MessageBoxResult.Yes;
+        return MessageDialog.Show(Application.Current?.MainWindow, message, title,
+            MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
     }
 
     /// <summary>

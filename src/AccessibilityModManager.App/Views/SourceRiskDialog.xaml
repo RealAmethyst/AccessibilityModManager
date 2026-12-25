@@ -11,9 +11,13 @@
         Height="560" Width="640"
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResizeWithGrip"
+        FontSize="{DynamicResource TextSizeBody}"
+        FontWeight="{DynamicResource TextWeightBody}"
+        controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Add a source">
 
-    <Grid Margin="16">
+    <controls:PageScroller Padding="16" MinPageHeight="{DynamicResource DialogMinHeight}">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -23,7 +27,7 @@
 
         <TextBlock Grid.Row="0"
                    Text="{Binding Headline}"
-                   FontSize="20" FontWeight="Bold"
+                   FontSize="{DynamicResource TextSizeDialogHeading}" FontWeight="Bold"
                    TextWrapping="Wrap"
                    AutomationProperties.HeadingLevel="Level1"
                    Margin="0,0,0,8"/>
@@ -49,8 +53,7 @@
                  Padding="10"
                  AutomationProperties.Name="What adding this source means"/>
 
-        <StackPanel Grid.Row="3"
-                    Orientation="Horizontal"
+        <controls:WrapRow Grid.Row="3"
                     HorizontalAlignment="Right"
                     Margin="0,16,0,0">
             <Button x:Name="AddButton"
@@ -68,6 +71,7 @@
                     IsDefault="True"
                     AutomationProperties.Name="Cancel"
                     MinWidth="100"/>
-        </StackPanel>
+        </controls:WrapRow>
     </Grid>
+    </controls:PageScroller>
 </Window>
