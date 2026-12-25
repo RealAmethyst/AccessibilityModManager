@@ -70,9 +70,14 @@
                    Margin="8,8,0,0"/>
 
         <controls:WrapRow Grid.Row="2" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <!-- WPF reports the key of a default or cancel button as a raw character code, which NVDA
+                 can read as "symbol 1b". Naming the key stops that. In .NET 10 the button then reports
+                 no key at all; if that changes, the name given here is what will be read. -->
             <Button Content="Save" Click="Save_Click" IsDefault="True"
+                    AutomationProperties.AccessKey="Enter"
                     AutomationProperties.Name="Save" MinWidth="80" Margin="0,0,8,0"/>
             <Button Content="Cancel" IsCancel="True"
+                    AutomationProperties.AccessKey="Escape"
                     AutomationProperties.Name="Cancel" MinWidth="80"/>
         </controls:WrapRow>
     </Grid>

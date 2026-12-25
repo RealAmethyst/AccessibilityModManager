@@ -65,6 +65,20 @@ public sealed class ThemedControlsTests
         Assert.Empty(found);
     }
 
+    [Theory]
+    [InlineData("VisualSettingsDialog.xaml")]
+    [InlineData("MessageDialog.xaml")]
+    public void Default_and_cancel_buttons_name_their_key(string view)
+    {
+        // Without a name WPF reports the raw character, and NVDA can read Escape as "symbol 1b".
+        var buttons = XDocument.Load(Path.Combine(AppFolder, "Views", view)).Descendants()
+            .Where(e => e.Name.LocalName == "Button")
+            .Where(e => view == "MessageDialog.xaml" || e.Attribute("IsDefault") is not null || e.Attribute("IsCancel") is not null)
+            .ToList();
+        Assert.NotEmpty(buttons);
+        Assert.All(buttons, b => Assert.False(string.IsNullOrEmpty((string?)b.Attribute("AutomationProperties.AccessKey"))));
+    }
+
     [Fact]
     public void Every_window_follows_the_visual_settings()
     {
