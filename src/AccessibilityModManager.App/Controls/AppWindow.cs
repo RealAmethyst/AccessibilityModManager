@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using AccessibilityModManager.App.Services;
 
@@ -110,19 +111,33 @@ public static class AppWindow
         var on = 1;
         if (DwmSetWindowAttribute(handle, Cloak, ref on, sizeof(int)) != 0) return;
 
-        // In case the first picture is never reported, the window must still appear.
-        var limit = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(1) };
+        // In case the first picture is never reported, the window must still appear. Long enough for
+        // a slow first start, which would otherwise be shown white by this very timer.
+        var limit = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(3) };
+        var frames = 0;
+
+        // ContentRendered means WPF has handed its picture over, not that it has reached the
+        // window: that happens on another thread, and revealing at once sometimes won the race and
+        // showed white. By the third frame after it the first one has been presented.
+        void OnContentRendered(object? sender, EventArgs e) => CompositionTarget.Rendering += OnFrame;
+
+        void OnFrame(object? sender, EventArgs e)
+        {
+            if (++frames >= 3) Reveal(sender, e);
+        }
 
         void Reveal(object? sender, EventArgs e)
         {
             limit.Stop();
-            window.ContentRendered -= Reveal;
+            window.ContentRendered -= OnContentRendered;
+            CompositionTarget.Rendering -= OnFrame;
+            _ = DwmFlush();
             var off = 0;
             _ = DwmSetWindowAttribute(handle, Cloak, ref off, sizeof(int));
         }
 
         limit.Tick += Reveal;
-        window.ContentRendered += Reveal;
+        window.ContentRendered += OnContentRendered;
         limit.Start();
     }
 
@@ -137,6 +152,9 @@ public static class AppWindow
 
     private const int UseImmersiveDarkMode = 20;
     private const int Cloak = 13;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
