@@ -11,8 +11,12 @@
         Height="560" Width="640"
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResizeWithGrip"
+        FontSize="{DynamicResource TextSizeBody}"
+        FontWeight="{DynamicResource TextWeightBody}"
+        controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Add a source">
 
+    <controls:PageScroller>
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -23,7 +27,7 @@
 
         <TextBlock Grid.Row="0"
                    Text="{Binding Headline}"
-                   FontSize="20" FontWeight="Bold"
+                   FontSize="{DynamicResource TextSizeDialogHeading}" FontWeight="Bold"
                    TextWrapping="Wrap"
                    AutomationProperties.HeadingLevel="Level1"
                    Margin="0,0,0,8"/>
@@ -39,6 +43,7 @@
              through line by line. Same pattern as the mod description and the author bio. -->
         <TextBox Grid.Row="2"
                  x:Name="RiskTextBox"
+                 controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                  Text="{Binding RiskText, Mode=OneWay}"
                  controls:ReadOnlyText.IsEnabled="True"
                  AcceptsReturn="True"
@@ -49,8 +54,7 @@
                  Padding="10"
                  AutomationProperties.Name="What adding this source means"/>
 
-        <StackPanel Grid.Row="3"
-                    Orientation="Horizontal"
+        <controls:WrapRow Grid.Row="3"
                     HorizontalAlignment="Right"
                     Margin="0,16,0,0">
             <Button x:Name="AddButton"
@@ -65,9 +69,11 @@
                     Content="Cancel"
                     Click="Cancel_Click"
                     IsCancel="True"
+                    AutomationProperties.AccessKey="Escape"
                     IsDefault="True"
                     AutomationProperties.Name="Cancel"
                     MinWidth="100"/>
-        </StackPanel>
+        </controls:WrapRow>
     </Grid>
+    </controls:PageScroller>
 </Window>

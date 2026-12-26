@@ -10,8 +10,9 @@
              mc:Ignorable="d"
              AutomationProperties.Name="Settings">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="16,8,16,16" MaxWidth="600" HorizontalAlignment="Left">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                  controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}">
+        <StackPanel Margin="16,8,16,16" MaxWidth="{DynamicResource SettingsMaxWidth}" HorizontalAlignment="Left">
 
             <!-- The registry URL is hardcoded and not user-editable on purpose; it's the trust
                  anchor for signature verification. -->
@@ -27,22 +28,27 @@
                 <sys:String>beta</sys:String>
             </ComboBox>
 
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+            <controls:WrapRow Margin="0,0,0,16">
                 <Button Content="Save Settings"
                         Command="{Binding SaveSettingsCommand}"
                         AutomationProperties.Name="Save"
                         Margin="0,0,8,0"/>
                 <Button Content="Open Logs"
                         Command="{Binding OpenLogsCommand}"
-                        AutomationProperties.Name="Open logs"/>
-            </StackPanel>
+                        AutomationProperties.Name="Open logs"
+                        Margin="0,0,8,0"/>
+                <!-- One stop for everything visual, so people who don't use it can pass it by. -->
+                <Button Content="Visual settings"
+                        Command="{Binding OpenVisualSettingsCommand}"
+                        AutomationProperties.Name="Visual settings"/>
+            </controls:WrapRow>
 
             <!-- Patreon section. Some mod authors offer beta builds to their patrons; sign
                  in here so the manager can read your tier membership and unlock those
                  builds. The manager only ever reads memberships — no posting, no profile
                  access beyond your name + email. -->
             <TextBlock Text="Patreon"
-                       FontSize="16" FontWeight="SemiBold"
+                       FontSize="{DynamicResource TextSizeCardTitle}" TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightTitle}"
                        AutomationProperties.HeadingLevel="Level2"
                        Margin="0,8,0,4"/>
             <!-- The standing account summary, not an event. Signing in changes this AND the status
@@ -51,7 +57,7 @@
             <TextBlock Text="{Binding PatreonStatusText}"
                        TextWrapping="Wrap"
                        Margin="0,0,0,8"/>
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+            <controls:WrapRow Margin="0,0,0,16">
                 <Button Content="{Binding SignInButtonText}"
                         Command="{Binding SignInOrOutOfPatreonCommand}"
                         IsEnabled="{Binding PatreonBusy, Converter={StaticResource InvertBoolConverter}}"
@@ -63,9 +69,10 @@
                         IsEnabled="{Binding IsSignedInToPatreon}"
                         Visibility="{Binding IsSignedInToPatreon, Converter={StaticResource BoolToVisConverter}}"
                         AutomationProperties.Name="Refresh Patreon entitlement status"/>
-            </StackPanel>
+            </controls:WrapRow>
 
             <TextBlock controls:LiveRegion.Text="{Binding StatusMessage}"
+                       controls:PinnedStatus.IsSource="True"
                        TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>

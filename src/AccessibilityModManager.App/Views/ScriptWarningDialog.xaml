@@ -11,8 +11,12 @@
         Height="600" Width="640"
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResizeWithGrip"
+        FontSize="{DynamicResource TextSizeBody}"
+        FontWeight="{DynamicResource TextWeightBody}"
+        controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Mod includes scripts">
 
+    <controls:PageScroller>
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -25,7 +29,7 @@
 
         <TextBlock Grid.Row="0"
                    Text="{Binding Headline}"
-                   FontSize="20" FontWeight="Bold"
+                   FontSize="{DynamicResource TextSizeDialogHeading}" FontWeight="Bold"
                    TextWrapping="Wrap"
                    AutomationProperties.HeadingLevel="Level1"
                    Margin="0,0,0,8"/>
@@ -37,18 +41,23 @@
 
         <TextBlock Grid.Row="2"
                    Text="What this mod will run on your machine:"
-                   FontWeight="SemiBold"
+                   TextWrapping="Wrap"
+                   FontWeight="{DynamicResource TextWeightTitle}"
                    AutomationProperties.HeadingLevel="Level2"
                    Margin="0,0,0,8"/>
 
         <ListBox Grid.Row="3"
                  ItemsSource="{Binding Hooks}"
+                 controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                  BorderBrush="{DynamicResource {x:Static SystemColors.ControlDarkBrushKey}}"
                  BorderThickness="1"
                  HorizontalContentAlignment="Stretch"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  AutomationProperties.Name="Scripts in this mod">
             <ListBox.ItemContainerStyle>
                 <Style TargetType="ListBoxItem">
+                    <Setter Property="Template" Value="{DynamicResource ListRowTemplate}"/>
+                    <Setter Property="FocusVisualStyle" Value="{DynamicResource ListRowFocusVisual}"/>
                     <Setter Property="AutomationProperties.Name" Value="{Binding AnnouncementText}"/>
                     <Setter Property="Padding" Value="10"/>
                     <Setter Property="Margin" Value="2"/>
@@ -57,17 +66,19 @@
             <ListBox.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:ScriptHookViewModel}">
                     <StackPanel>
-                        <StackPanel Orientation="Horizontal">
+                        <controls:WrapRow>
                             <TextBlock Text="{Binding HookHeading}"
+                                       TextWrapping="Wrap"
                                        FontWeight="Bold"
-                                       FontSize="14"/>
+                                       FontSize="{DynamicResource TextSizeLead}"/>
                             <TextBlock Text="  (needs admin)"
-                                       Foreground="DarkRed"
+                                       Foreground="{DynamicResource WarningBrush}"
                                        FontWeight="Bold"
-                                       FontSize="13"
+                                       FontSize="{DynamicResource TextSizeDetail}"
                                        Visibility="{Binding NeedsAdminVisibility}"/>
-                        </StackPanel>
+                        </controls:WrapRow>
                         <TextBlock Text="{Binding ExecutableLine}"
+                                   TextWrapping="Wrap"
                                    FontFamily="Consolas"
                                    Margin="0,4,0,0"/>
                         <TextBlock Text="{Binding WhatLine}"
@@ -96,8 +107,7 @@
                    Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
                    Margin="0,12,0,0"/>
 
-        <StackPanel Grid.Row="5"
-                    Orientation="Horizontal"
+        <controls:WrapRow Grid.Row="5"
                     HorizontalAlignment="Right"
                     Margin="0,16,0,0">
             <Button x:Name="ProceedButton"
@@ -110,9 +120,11 @@
                     Content="Cancel"
                     Click="Cancel_Click"
                     IsCancel="True"
+                    AutomationProperties.AccessKey="Escape"
                     IsDefault="True"
                     AutomationProperties.Name="Cancel"
                     MinWidth="100"/>
-        </StackPanel>
+        </controls:WrapRow>
     </Grid>
+    </controls:PageScroller>
 </Window>

@@ -26,24 +26,24 @@
         </Grid.RowDefinitions>
 
         <!-- Header with back button -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+        <controls:WrapRow Grid.Row="0" Margin="0,0,0,8">
             <Button x:Name="BackButton"
                     Content="Back"
                     Command="{Binding GoBackCommand}"
                     AutomationProperties.Name="Back"
                     Margin="0,0,12,0"/>
             <TextBlock Text="{Binding DisplayName}"
-                       FontSize="24" FontWeight="Bold"
+                       FontSize="{DynamicResource TextSizePageHeading}" TextWrapping="Wrap" FontWeight="Bold"
                        AutomationProperties.HeadingLevel="Level1"
                        VerticalAlignment="Center"/>
-        </StackPanel>
+        </controls:WrapRow>
 
         <!-- Install path and per-game action buttons -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
-            <TextBlock VerticalAlignment="Center" Margin="0,0,8,0"
+        <controls:WrapRow Grid.Row="1" Margin="0,0,0,12">
+            <TextBlock VerticalAlignment="Center" Margin="0,0,8,0" TextWrapping="Wrap"
                        Visibility="{Binding IsGameInstalled, Converter={StaticResource BoolToVisConverter}}">
                 <Run Text="Install path: "/>
-                <Run Text="{Binding InstallPath, Mode=OneWay}" FontWeight="SemiBold"/>
+                <Run Text="{Binding InstallPath, Mode=OneWay}" FontWeight="{DynamicResource TextWeightTitle}"/>
             </TextBlock>
             <!-- One Update per installed mod with a newer installable release in this channel, just
                  before Play, so updating before playing is one step. Same flow as the card's
@@ -51,7 +51,7 @@
             <controls:FlatItemsControl ItemsSource="{Binding ModGroups}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <StackPanel Orientation="Horizontal"/>
+                        <controls:WrapRow/>
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
@@ -82,10 +82,10 @@
                     Command="{Binding OpenGameFolderCommand}"
                     Visibility="{Binding IsGameInstalled, Converter={StaticResource BoolToVisConverter}}"
                     AutomationProperties.Name="Open folder"/>
-        </StackPanel>
+        </controls:WrapRow>
 
         <!-- Channel selector — only shown when more than one channel exists across releases. -->
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,12"
+        <controls:WrapRow Grid.Row="2" Margin="0,0,0,12"
                     Visibility="{Binding HasMultipleChannels, Converter={StaticResource BoolToVisConverter}}">
             <Label Content="Channel"
                    Target="{Binding ElementName=ChannelSelector}"
@@ -97,7 +97,7 @@
                 <sys:String>stable</sys:String>
                 <sys:String>beta</sys:String>
             </ComboBox>
-        </StackPanel>
+        </controls:WrapRow>
 
         <!-- Mod release(s) for this game. FlatItemsControl is an ItemsControl that doesn't
              announce itself as a "list" to screen readers — the default ItemsControlAutomationPeer
@@ -106,6 +106,7 @@
              area, and a long description scrolls inside its card, so the version selector and
              action buttons stay in view. -->
         <ScrollViewer Grid.Row="3"
+                      controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
                       CanContentScroll="False"
@@ -119,12 +120,13 @@
                          a Tab stop = the OperationCompleted handler can programmatically focus
                          it to announce the new state, while Tab skips straight to the controls
                          inside (version selector, action buttons). -->
-                    <Grid MaxHeight="{Binding ViewportHeight,
+                    <controls:CardFrame KeepHeight="{DynamicResource KeepHeight}"
+                                        VisibleHeight="{Binding ViewportHeight,
                                           RelativeSource={RelativeSource AncestorType={x:Type ScrollViewer}}}">
                     <ContentControl Focusable="True" IsTabStop="False"
                                     AutomationProperties.Name="{Binding AnnouncementText}"
                                     Margin="0,0,0,8">
-                    <Border Padding="12"
+                    <Border Padding="{DynamicResource CardPadding}"
                             BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"
                             BorderThickness="1" CornerRadius="4">
                         <Grid>
@@ -136,7 +138,7 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" FontSize="16" FontWeight="SemiBold">
+                            <TextBlock Grid.Row="0" FontSize="{DynamicResource TextSizeCardTitle}" TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightTitle}">
                                 <Run Text="{Binding ModName, Mode=OneWay}"/>
                                 <Run Text=" by "/>
                                 <Run Text="{Binding DeveloperName, Mode=OneWay}"/>
@@ -154,6 +156,7 @@
                                  elements. -->
                             <TextBox Grid.Row="1"
                                      Text="{Binding Description, Mode=OneWay}"
+                                     controls:CardFrame.GivesWay="True"
                                      controls:ReadOnlyText.IsEnabled="True"
                                      AcceptsReturn="True"
                                      TextWrapping="Wrap"
@@ -166,7 +169,7 @@
                                      Visibility="{Binding HasDescription, Converter={StaticResource BoolToVisConverter}}"/>
 
                             <!-- Version selector -->
-                            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
+                            <controls:WrapRow Grid.Row="2" Margin="0,8,0,0">
                                 <Label Content="Version"
                                        Target="{Binding ElementName=VersionCombo}"
                                        VerticalAlignment="Center"/>
@@ -176,7 +179,7 @@
                                           DisplayMemberPath="Version"
                                           AutomationProperties.Name="Version"
                                           MinWidth="150"/>
-                            </StackPanel>
+                            </controls:WrapRow>
 
                             <!-- Where Install would be, for a Steam game that was not found. A
                                  read-only TextBox like the description, so it is a tab stop the
@@ -193,7 +196,7 @@
                                      Visibility="{Binding NeedsSteamInstall, Converter={StaticResource BoolToVisConverter}}"/>
 
                             <!-- Action buttons -->
-                            <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,8,0,0">
+                            <controls:WrapRow Grid.Row="4" Margin="0,8,0,0">
                                 <Button Content="Install"
                                         Command="{Binding DataContext.InstallCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}"
@@ -217,11 +220,11 @@
                                         CommandParameter="{Binding}"
                                         Visibility="{Binding HasChangelog, Converter={StaticResource BoolToVisConverter}}"
                                         AutomationProperties.Name="View changelog for the selected release"/>
-                            </StackPanel>
+                            </controls:WrapRow>
                         </Grid>
                     </Border>
                     </ContentControl>
-                    </Grid>
+                    </controls:CardFrame>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </controls:FlatItemsControl>
@@ -234,6 +237,7 @@
         <!-- Status -->
         <TextBlock Grid.Row="5"
                    x:Name="StatusMessageBlock"
+                   controls:PinnedStatus.IsSource="True"
                    controls:LiveRegion.Text="{Binding StatusMessage}"
                    TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Assertive"

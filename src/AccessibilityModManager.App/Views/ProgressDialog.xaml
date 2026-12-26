@@ -13,8 +13,12 @@
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResizeWithGrip"
         ShowInTaskbar="False"
+        FontSize="{DynamicResource TextSizeBody}"
+        FontWeight="{DynamicResource TextWeightBody}"
+        controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Progress">
 
+    <controls:PageScroller>
     <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -32,7 +36,7 @@
         <TextBlock Grid.Row="0"
                    Text="{Binding Message}"
                    TextWrapping="Wrap"
-                   FontSize="14"
+                   FontSize="{DynamicResource TextSizeLead}"
                    Margin="0,0,0,12"/>
 
         <ProgressBar Grid.Row="1"
@@ -48,6 +52,7 @@
              Everything else here is readable but silent. -->
         <TextBlock Grid.Row="2"
                    controls:LiveRegion.Text="{Binding StepDescription}"
+                   TextWrapping="Wrap"
                    Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"
                    AutomationProperties.LiveSetting="Polite"/>
 
@@ -55,13 +60,15 @@
              both spoke the same sentence twice. -->
         <TextBlock Grid.Row="3"
                    Text="{Binding ScriptStatusHeader}"
-                   FontWeight="SemiBold"
+                   TextWrapping="Wrap"
+                   FontWeight="{DynamicResource TextWeightTitle}"
                    AutomationProperties.HeadingLevel="Level2"
                    Visibility="{Binding IsScriptRunning, Converter={StaticResource BoolToVisConverter}}"
                    Margin="0,12,0,4"/>
 
         <TextBox Grid.Row="4"
                  x:Name="OutputBox"
+                 controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                  Text="{Binding ScriptOutput, Mode=OneWay}"
                  IsReadOnly="True"
                  AcceptsReturn="True"
@@ -69,7 +76,7 @@
                  VerticalScrollBarVisibility="Auto"
                  HorizontalScrollBarVisibility="Auto"
                  FontFamily="Consolas"
-                 FontSize="12"
+                 FontSize="{DynamicResource TextSizeCode}"
                  TextChanged="OutputBox_TextChanged"
                  AutomationProperties.Name="Script output"
                  Visibility="{Binding IsScriptRunning, Converter={StaticResource BoolToVisConverter}}"/>
@@ -83,4 +90,5 @@
                 MinWidth="80"
                 Margin="0,12,0,0"/>
     </Grid>
+    </controls:PageScroller>
 </Window>

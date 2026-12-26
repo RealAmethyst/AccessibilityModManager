@@ -39,9 +39,10 @@ public static class MarkdownRenderer
         var flow = new FlowDocument
         {
             FontFamily = new FontFamily("Segoe UI"),
-            FontSize = 14,
             PagePadding = new Thickness(0)
         };
+        flow.SetResourceReference(FlowDocument.FontSizeProperty, "TextSizeLead");
+        flow.SetResourceReference(FlowDocument.ForegroundProperty, SystemColors.WindowTextBrushKey);
 
         foreach (var block in doc)
             RenderBlock(block, flow.Blocks);
@@ -57,9 +58,9 @@ public static class MarkdownRenderer
                 var heading = new Paragraph
                 {
                     FontWeight = FontWeights.Bold,
-                    FontSize = HeadingFontSize(h.Level),
                     Margin = new Thickness(0, 12, 0, 4)
                 };
+                heading.SetResourceReference(TextElement.FontSizeProperty, HeadingSizeKey(h.Level));
                 System.Windows.Automation.AutomationProperties.SetHeadingLevel(heading,
                     h.Level switch
                     {
@@ -103,10 +104,10 @@ public static class MarkdownRenderer
                 var codePara = new Paragraph
                 {
                     FontFamily = new FontFamily("Consolas"),
-                    Background = new SolidColorBrush(Color.FromRgb(245, 245, 245)),
                     Padding = new Thickness(8),
                     Margin = new Thickness(0, 0, 0, 8)
                 };
+                codePara.SetResourceReference(TextElement.BackgroundProperty, "CodeBackgroundBrush");
                 codePara.Inlines.Add(new Run(string.Join("\n", fcb.Lines.Lines.Select(l => l.ToString()))));
                 blocks.Add(codePara);
                 break;
@@ -115,10 +116,10 @@ public static class MarkdownRenderer
                 var indentCodePara = new Paragraph
                 {
                     FontFamily = new FontFamily("Consolas"),
-                    Background = new SolidColorBrush(Color.FromRgb(245, 245, 245)),
                     Padding = new Thickness(8),
                     Margin = new Thickness(0, 0, 0, 8)
                 };
+                indentCodePara.SetResourceReference(TextElement.BackgroundProperty, "CodeBackgroundBrush");
                 indentCodePara.Inlines.Add(new Run(string.Join("\n", cb.Lines.Lines.Select(l => l.ToString()))));
                 blocks.Add(indentCodePara);
                 break;
@@ -127,10 +128,10 @@ public static class MarkdownRenderer
                 var quoteSection = new Section
                 {
                     Margin = new Thickness(12, 0, 0, 8),
-                    BorderBrush = new SolidColorBrush(Color.FromRgb(200, 200, 200)),
                     BorderThickness = new Thickness(3, 0, 0, 0),
                     Padding = new Thickness(8, 0, 0, 0)
                 };
+                quoteSection.SetResourceReference(System.Windows.Documents.Block.BorderBrushProperty, "QuoteBorderBrush");
                 foreach (var sub in qb)
                     RenderBlock(sub, quoteSection.Blocks);
                 blocks.Add(quoteSection);
@@ -168,13 +169,12 @@ public static class MarkdownRenderer
         }
     }
 
-    private static double HeadingFontSize(int level) => level switch
+    private static string HeadingSizeKey(int level) => level switch
     {
-        1 => 22,
-        2 => 18,
-        3 => 16,
-        4 => 14,
-        _ => 14
+        1 => "TextSizeDialogHeading",
+        2 => "TextSizeSmallHeading",
+        3 => "TextSizeCardTitle",
+        _ => "TextSizeLead"
     };
 
     private static void RenderInlines(ContainerInline inline, InlineCollection inlines)
@@ -228,11 +228,9 @@ public static class MarkdownRenderer
                     break;
 
                 case CodeInline code:
-                    inlines.Add(new Run(code.Content)
-                    {
-                        FontFamily = new FontFamily("Consolas"),
-                        Background = new SolidColorBrush(Color.FromRgb(245, 245, 245))
-                    });
+                    var codeRun = new Run(code.Content) { FontFamily = new FontFamily("Consolas") };
+                    codeRun.SetResourceReference(TextElement.BackgroundProperty, "CodeBackgroundBrush");
+                    inlines.Add(codeRun);
                     break;
 
                 case LineBreakInline lb:

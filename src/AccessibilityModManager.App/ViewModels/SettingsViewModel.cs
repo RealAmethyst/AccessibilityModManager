@@ -161,6 +161,12 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Opens the Visual settings dialog. Set by App.xaml.cs.</summary>
+    public Action? ShowVisualSettings { get; set; }
+
+    [RelayCommand]
+    private void OpenVisualSettings() => ShowVisualSettings?.Invoke();
+
     [RelayCommand]
     private void OpenLogs()
     {

@@ -8,8 +8,12 @@
         Title="Changelog"
         Height="600" Width="640"
         WindowStartupLocation="CenterOwner"
+        FontSize="{DynamicResource TextSizeBody}"
+        FontWeight="{DynamicResource TextWeightBody}"
+        controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Changelog">
 
+    <controls:PageScroller>
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -19,7 +23,7 @@
 
         <TextBlock Grid.Row="0"
                    x:Name="HeaderText"
-                   FontSize="20" FontWeight="Bold"
+                   FontSize="{DynamicResource TextSizeDialogHeading}" TextWrapping="Wrap" FontWeight="Bold"
                    AutomationProperties.HeadingLevel="Level1"
                    Margin="0,0,0,12"/>
 
@@ -28,15 +32,16 @@
              which doesn't navigate WPF content. -->
         <TextBox Grid.Row="1"
                  x:Name="DocumentViewer"
+                 controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                  controls:ReadOnlyText.IsEnabled="True"
                  AcceptsReturn="True"
                  TextWrapping="Wrap"
                  VerticalScrollBarVisibility="Auto"
                  FontFamily="Consolas"
-                 FontSize="13"
+                 FontSize="{DynamicResource TextSizeDetail}"
                  AutomationProperties.Name="Changelog content"/>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+        <controls:WrapRow Grid.Row="2" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button x:Name="OpenInBrowserButton"
                     Content="Open in browser"
                     Click="OpenInBrowser_Click"
@@ -46,9 +51,11 @@
             <Button Content="Close"
                     Click="Close_Click"
                     IsCancel="True"
+                    AutomationProperties.AccessKey="Escape"
                     IsDefault="True"
                     AutomationProperties.Name="Close changelog"
                     MinWidth="80"/>
-        </StackPanel>
+        </controls:WrapRow>
     </Grid>
+    </controls:PageScroller>
 </Window>

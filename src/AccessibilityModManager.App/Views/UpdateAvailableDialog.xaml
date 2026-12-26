@@ -12,8 +12,12 @@
         MinHeight="360" MinWidth="500"
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResizeWithGrip"
+        FontSize="{DynamicResource TextSizeBody}"
+        FontWeight="{DynamicResource TextWeightBody}"
+        controls:AppWindow.FollowsVisualSettings="True"
         AutomationProperties.Name="Update available">
 
+    <controls:PageScroller>
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -25,7 +29,7 @@
 
         <TextBlock Grid.Row="0"
                    Text="{Binding Headline}"
-                   FontSize="20" FontWeight="Bold"
+                   FontSize="{DynamicResource TextSizeDialogHeading}" TextWrapping="Wrap" FontWeight="Bold"
                    AutomationProperties.HeadingLevel="Level1"
                    Margin="0,0,0,4"/>
 
@@ -37,7 +41,8 @@
 
         <TextBlock Grid.Row="2"
                    Text="What's new in this version:"
-                   FontWeight="SemiBold"
+                   TextWrapping="Wrap"
+                   FontWeight="{DynamicResource TextWeightTitle}"
                    AutomationProperties.HeadingLevel="Level2"
                    Margin="0,0,0,4"/>
 
@@ -45,17 +50,17 @@
              so NVDA stays in focus mode and arrow keys move the caret line by line. -->
         <TextBox Grid.Row="3"
                  x:Name="ChangelogBox"
+                 controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                  Text="{Binding ChangelogText, Mode=OneWay}"
                  controls:ReadOnlyText.IsEnabled="True"
                  AcceptsReturn="True"
                  TextWrapping="Wrap"
                  VerticalScrollBarVisibility="Auto"
                  FontFamily="Consolas"
-                 FontSize="13"
+                 FontSize="{DynamicResource TextSizeDetail}"
                  AutomationProperties.Name="Release notes"/>
 
-        <StackPanel Grid.Row="4"
-                    Orientation="Horizontal"
+        <controls:WrapRow Grid.Row="4"
                     HorizontalAlignment="Right"
                     Margin="0,12,0,0">
             <Button x:Name="InstallButton"
@@ -73,9 +78,11 @@
                     Content="Skip for now"
                     Click="Skip_Click"
                     IsCancel="True"
+                    AutomationProperties.AccessKey="Escape"
                     IsDefault="True"
                     AutomationProperties.Name="Skip this update for now"
                     MinWidth="120"/>
-        </StackPanel>
+        </controls:WrapRow>
     </Grid>
+    </controls:PageScroller>
 </Window>

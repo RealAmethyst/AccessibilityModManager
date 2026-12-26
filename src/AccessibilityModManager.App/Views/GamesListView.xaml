@@ -27,6 +27,7 @@
 
         <ListView Grid.Row="1"
                   x:Name="GamesList"
+                  controls:PageScroller.KeepHeight="{DynamicResource KeepHeight}"
                   ItemsSource="{Binding Mods}"
                   AutomationProperties.Name="Mods"
                   HorizontalContentAlignment="Stretch"
@@ -39,13 +40,15 @@
             </ListView.InputBindings>
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
+                    <Setter Property="Template" Value="{DynamicResource ListViewRowTemplate}"/>
+                    <Setter Property="FocusVisualStyle" Value="{DynamicResource ListRowFocusVisual}"/>
                     <!-- Same announcement format as Developer Details: "ModName for GameName, status". -->
                     <Setter Property="AutomationProperties.Name" Value="{Binding AnnouncementText}"/>
                 </Style>
             </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:ModItemViewModel}">
-                    <Border Padding="12" BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"
+                    <Border Padding="{DynamicResource CardPadding}" BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"
                             BorderThickness="0,0,0,1">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -57,8 +60,9 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0"
-                                       FontSize="16" FontWeight="SemiBold">
+                            <controls:SplitRow Grid.Row="0" Grid.ColumnSpan="2">
+                            <TextBlock
+                                       FontSize="{DynamicResource TextSizeCardTitle}" TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightTitle}">
                                 <Run Text="{Binding ModName, Mode=OneWay}"/>
                                 <Run Text=" by "/>
                                 <Run Text="{Binding DeveloperName, Mode=OneWay}"/>
@@ -66,15 +70,15 @@
                                 <Run Text="{Binding GameDisplayName, Mode=OneWay}"/>
                             </TextBlock>
 
-                            <TextBlock Grid.Row="0" Grid.Column="1"
+                            <TextBlock
                                        Text="{Binding StatusText}"
                                        VerticalAlignment="Center"
-                                       Foreground="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
+                                       Style="{StaticResource RowStatusStyle}"/>
+                            </controls:SplitRow>
 
                             <!-- Per-mod folder helpers. Multiple mods sharing a game produce
                                  duplicate buttons — they all act on the same game folder. -->
-                            <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
-                                        Orientation="Horizontal" Margin="0,8,0,0">
+                            <controls:WrapRow Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,8,0,0">
                                 <Button Content="Open Folder"
                                         Command="{Binding DataContext.OpenGameFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}"
@@ -86,7 +90,7 @@
                                         CommandParameter="{Binding}"
                                         Visibility="{Binding CanBrowseForFolder, Converter={StaticResource BoolToVisConverter}}"
                                         AutomationProperties.Name="{Binding GameDisplayName, StringFormat='Browse for {0}'}"/>
-                            </StackPanel>
+                            </controls:WrapRow>
                         </Grid>
                     </Border>
                 </DataTemplate>
@@ -95,6 +99,7 @@
 
         <!-- Always shown; spoken only when the view model marks it worth interrupting for. -->
         <TextBlock Grid.Row="2"
+                   controls:PinnedStatus.IsSource="True"
                    Text="{Binding StatusMessage}"
                    controls:LiveRegion.Announcement="{Binding StatusAnnouncement}"
                    TextWrapping="Wrap"
