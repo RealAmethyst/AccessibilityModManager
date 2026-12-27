@@ -66,6 +66,9 @@ public partial class GameDetailsViewModel : ObservableObject
     /// </summary>
     private readonly Func<string, string, bool> _confirmDialog;
 
+    /// <summary>Yes, No or Cancel (null). Used where declining and backing out differ.</summary>
+    private readonly Func<string, string, bool?> _yesNoCancelDialog;
+
     /// <summary>
     /// Opens the in-app changelog viewer for a release. Args: modName, version, notes (markdown), externalUrl (fallback).
     /// </summary>
@@ -177,6 +180,7 @@ public partial class GameDetailsViewModel : ObservableObject
         Action<string, string, string?, string?> showChangelog,
         Func<string, string, string?, string?> pickFile,
         Func<string, string?> pickFolder,
+        Func<string, string, bool?> yesNoCancelDialog,
         Action<PluginEntry>? navigateToDeveloper = null, IPluginRegistryClient? registryClient = null,
         PluginDirectoryClient? directory = null)
     {
@@ -203,6 +207,7 @@ public partial class GameDetailsViewModel : ObservableObject
         _showChangelog = showChangelog;
         _pickFile = pickFile;
         _pickFolder = pickFolder;
+        _yesNoCancelDialog = yesNoCancelDialog;
     }
 
     /// <summary>
@@ -1290,11 +1295,17 @@ public partial class GameDetailsViewModel : ObservableObject
             }
         }
         var text = "Updated dependencies are available: " + string.Join(", ", pending.Select(update => update.Dependency.Id).Distinct()) +
-            ". Update them before starting " + DisplayName + "? Choose No to cancel launching. Close any other running copy first. " +
+            ". Update them before starting " + DisplayName + "? Choose No to play now without updating, or Cancel to go back. Close any other running copy first. " +
             "Replaced emulator files will be backed up. Files outside the update are kept.";
         if (pending.Any(update => update.PreviouslyUntracked))
             text += " An older installation has no recorded download version; this one-time update will establish it.";
-        if (!_confirmDialog("Update dependencies before playing", text)) { StatusMessage = "Launch cancelled."; return false; }
+        var choice = _yesNoCancelDialog("Update dependencies before playing", text);
+        if (choice is null) { StatusMessage = "Launch cancelled."; return false; }
+        if (choice is false)
+        {
+            _dependencyCatalogNotice = "Not updated. Using the installed files. ";
+            return true;
+        }
         var progress = new Progress<ProgressInfo>();
         await _runWithProgress("Update dependencies", "Updating dependencies before launch...", progress,
             async (_, host, innerCt) =>

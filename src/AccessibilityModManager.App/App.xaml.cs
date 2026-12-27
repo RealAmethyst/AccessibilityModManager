@@ -328,6 +328,7 @@ public partial class App : Application
             ShowChangelog,
             PickFile,
             BrowseForFolderTitled,
+            YesNoCancelDialog,
             // The Developer button: swap this page for that developer's own, in one transition so
             // only one thing claims focus. Back from there returns to the mods list.
             owner => mainVm.SwitchFromGameDetailsToDeveloper(
@@ -501,6 +502,23 @@ public partial class App : Application
             ? MessageBox.Show(owner, message, title, MessageBoxButton.YesNo, MessageBoxImage.Question)
             : MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Question);
         return result == MessageBoxResult.Yes;
+    }
+
+    /// <summary>
+    /// Modal Yes/No/Cancel dialog. Returns null for Cancel, Escape, or closing the dialog.
+    /// </summary>
+    private static bool? YesNoCancelDialog(string title, string message)
+    {
+        var owner = Application.Current?.MainWindow;
+        var result = owner != null
+            ? MessageBox.Show(owner, message, title, MessageBoxButton.YesNoCancel, MessageBoxImage.Question)
+            : MessageBox.Show(message, title, MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        return result switch
+        {
+            MessageBoxResult.Yes => true,
+            MessageBoxResult.No => false,
+            _ => null
+        };
     }
 
     /// <summary>
