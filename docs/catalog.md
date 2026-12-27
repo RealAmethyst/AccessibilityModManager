@@ -8,7 +8,7 @@ Author profile fields include `displayName`, `bio`, `websiteUrl`, `discordUrl`, 
 
 ## Game
 
-Each game has a stable `gameId` and a human-readable `displayName`. `modName` and `description` describe your mod. `steamAppId` and `exeName` help the manager find and launch the game. `probeRules` check game-relative files or directories; `registryProbe` supports Windows games whose installers register their location.
+Each game has a stable `gameId` and a human-readable `displayName`. `modName` and `description` describe your mod. Lists say "mod by developer for game"; give `modName` the same text as `displayName` to have them say only the game. `steamAppId` and `exeName` help the manager find and launch the game. `probeRules` check game-relative files or directories; `registryProbe` supports Windows games whose installers register their location.
 
 `linuxSteamAppId`, `linuxExeName`, and `linuxProbeRules` describe Linux-specific detection. `tags` describe accessibility features and `languages` list supported language codes. Use only claims your mod actually supports.
 

@@ -996,7 +996,9 @@ public partial class ModItemViewModel : ObservableObject
     /// with the mod rather than next to the status: the mod and who made it are one thought, and
     /// the game is what the user scans past when hunting down the list.
     /// </summary>
-    public string AnnouncementText => $"{ModName} by {DeveloperName} for {GameDisplayName}, {StatusText}";
+    public string AnnouncementText => $"{Title}, {StatusText}";
+
+    public string Title => ModListTitle.For(ModName, DeveloperName, GameDisplayName);
 
     public override string ToString() => AnnouncementText;
 }

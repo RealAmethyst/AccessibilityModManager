@@ -45,14 +45,14 @@ public sealed record LinuxModEntry(
             .FirstOrDefault(url => url is not null && url.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
             ?.Segments.ElementAtOrDefault(2)?.TrimEnd('/') ?? "mod";
 
-    public string Status => Install is null ? "Game not detected" :
+    public string Status => Install is null ? NativeGameInstaller.Available(Game).Count > 0 ? "Not installed" : "Game not detected" :
         OtherSetup is { } other && other.PluginId == Author.Id
             ? $"v{other.Version} installed in an earlier local setup" :
         OtherSetup is not null ? $"v{OtherSetup.Version} installed from another author" :
         InstalledVersion is null ? "Not installed" : $"v{InstalledVersion} installed";
 
     public override string ToString() =>
-        $"{ModName} by {Author.Author} for {Game.DisplayName}, {Status}";
+        $"{ModListTitle.For(ModName, Author.Author, Game.DisplayName)}, {Status}";
 
     /// <summary>
     /// Patreon releases listed only so the user learns to sign in again: the session cannot yet

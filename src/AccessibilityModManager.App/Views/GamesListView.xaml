@@ -58,13 +58,8 @@
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0" Grid.Column="0"
-                                       FontSize="16" FontWeight="SemiBold">
-                                <Run Text="{Binding ModName, Mode=OneWay}"/>
-                                <Run Text=" by "/>
-                                <Run Text="{Binding DeveloperName, Mode=OneWay}"/>
-                                <Run Text=" for "/>
-                                <Run Text="{Binding GameDisplayName, Mode=OneWay}"/>
-                            </TextBlock>
+                                       Text="{Binding Title}"
+                                       FontSize="16" FontWeight="SemiBold"/>
 
                             <TextBlock Grid.Row="0" Grid.Column="1"
                                        Text="{Binding StatusText}"

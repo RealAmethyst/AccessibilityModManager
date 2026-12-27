@@ -337,7 +337,9 @@ public partial class DeveloperModItemViewModel : ObservableObject
         (true, _, false) => $"v{InstalledVersion} installed",
     };
 
-    public string AnnouncementText => $"{ModName} for {GameDisplayName}, {StatusText}";
+    public string AnnouncementText => $"{Title}, {StatusText}";
+
+    public string Title => ModListTitle.For(ModName, null, GameDisplayName);
 
     public override string ToString() => AnnouncementText;
 }
