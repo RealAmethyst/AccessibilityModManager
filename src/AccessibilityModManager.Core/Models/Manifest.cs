@@ -339,6 +339,14 @@ public sealed class ExtractAppAutoInstall : DependencyAutoInstall
 {
     // Deliberately minimal: the whole app goes into the folder the user picks, so there's no
     // TargetDir, and there's no blocklist for v1 (a portable emulator ZIP is clean).
+
+    /// <summary>
+    /// Optional folder to create inside the one the user picks, e.g. <c>My Emulator</c>, so the
+    /// app's files don't end up loose among other files. Not used when the picked folder is
+    /// empty, already has this name, or already holds the app. Null extracts straight into the
+    /// picked folder.
+    /// </summary>
+    public string? FolderName { get; init; }
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]

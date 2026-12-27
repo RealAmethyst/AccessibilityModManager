@@ -574,10 +574,13 @@ public partial class GameDetailsViewModel : ObservableObject
         }
 
         // 2) Fresh install: consent → pick a folder → download + extract.
+        var folderName = (dep.Fix?.AutoInstall as ExtractAppAutoInstall)?.FolderName;
         var consent = _confirmDialog(
             $"Install {DisplayName}",
             $"{DisplayName} isn't installed yet. Choose a folder and the manager will download it " +
-            "(verified by SHA256), extract it there, and then install the accessibility mod.\n\nContinue?");
+            "(verified by SHA256), extract it there, and then install the accessibility mod." +
+            (folderName is null ? "" : $" If the folder you choose already has files in it, a new folder named \"{folderName}\" is created inside it.") +
+            "\n\nContinue?");
         if (!consent)
         {
             StatusMessage = $"{DisplayName} needs to be installed before the mod can be added.";
@@ -593,6 +596,8 @@ public partial class GameDetailsViewModel : ObservableObject
 
         try
         {
+            picked = PortableAppLayout.ChooseInstallFolder(picked, folderName, exeName);
+
             // Shared progress object, same as the run-installer path: the emulator download
             // reports a real percentage into the dialog (finding 43).
             var progress = new Progress<ProgressInfo>();

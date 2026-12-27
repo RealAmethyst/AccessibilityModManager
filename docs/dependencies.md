@@ -30,7 +30,7 @@ Bundling can still be appropriate when your mod requires a modified component, a
 - `extractZip`: extract a pinned archive into a game-relative `targetDir`. An optional blocklist excludes unwanted entries.
 - `copyFile`: download one pinned file to a chosen game-relative directory and filename.
 - `runInstaller`: run a pinned installer with declared arguments and elevation needs. Windows installers do not grant Linux host privileges.
-- `extractApp`: install a portable application such as an emulator. The game definition must describe how it is found and launched.
+- `extractApp`: install a portable application such as an emulator. The game definition must describe how it is found and launched. Set the optional `folderName`, such as `"My Emulator"`, to have the manager create that folder inside the one the user picks; it is skipped when the picked folder is empty, already has that name, or already holds the application. Managers released before this field ignore it.
 
 The manager also has specialized Linux XIVLauncher dependency metadata under `fix.xlm`; it is not a generic installer escape hatch.
 
