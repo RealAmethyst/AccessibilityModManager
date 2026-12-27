@@ -91,6 +91,40 @@ public sealed class LinuxModUpdateTests
         Assert.Contains("Patreon release's ZIP", localPatreon.InstallWithoutWindowUnavailableReason(localPatreon.Releases[0]));
     }
 
+    [Fact]
+    public void AGameTheManagerInstallsIsFollowedByItsModOnlyWhenNothingElseIsNeeded()
+    {
+        var installer = new Dependency
+        {
+            Id = "game", Type = "system", IsGameInstaller = true, TargetPlatforms = [ReleaseTarget.Linux],
+            Fix = new DependencyFix
+            {
+                DownloadUrl = "https://example.org/game.zip",
+                AutoInstall = new ExtractAppAutoInstall { Sha256 = new string('0', 64) }
+            }
+        };
+        GameDefinition Portable(params Dependency[] dependencies) => new()
+        {
+            GameId = Game.GameId, DisplayName = Game.DisplayName, ExeName = "Game.exe", LinuxExeName = "Game",
+            Dependencies = [.. dependencies]
+        };
+        var game = Portable(installer);
+        var native = Release("1.0", ReleaseTarget.Linux);
+        LinuxModEntry Missing(GameDefinition definition, params ModRelease[] releases) =>
+            ProtonMod(null, ownSetup: false, releases) with { Game = definition, Install = null };
+
+        Assert.Same(native, Missing(game, native).ReleaseToInstallWithGame("stable"));
+        // Already here, or nothing the manager can install.
+        Assert.Null((ProtonMod(null, ownSetup: false, native) with { Game = game }).ReleaseToInstallWithGame("stable"));
+        Assert.Null(Missing(Portable(), native).ReleaseToInstallWithGame("stable"));
+        // Needs Steam setup, a new Patreon sign-in or a ZIP the user chooses.
+        Assert.Null(Missing(game, Release("1.0", ReleaseTarget.Proton)).ReleaseToInstallWithGame("stable"));
+        Assert.Null((Missing(game, native) with { ReleasesNeedingPatreonSignIn = new HashSet<ModRelease> { native } })
+            .ReleaseToInstallWithGame("stable"));
+        Assert.Null(Missing(game, Release("1.0", ReleaseTarget.Linux,
+            patreon: new PatreonGate { CampaignId = "1", TierIds = ["2"] })).ReleaseToInstallWithGame("stable"));
+    }
+
     private static ModRelease Release(string version, string target, string channel = "stable",
         PatreonGate? patreon = null) => new()
     {

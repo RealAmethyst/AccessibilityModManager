@@ -121,6 +121,16 @@ public sealed record LinuxModEntry(
     }
 
     /// <summary>
+    /// The release to install straight after the manager installs the game itself, or null when the
+    /// game is already here, the manager cannot install it, or the release needs another step first.
+    /// </summary>
+    public ModRelease? ReleaseToInstallWithGame(string channel) =>
+        Install is null && InstalledVersion is null && NativeGameInstaller.Available(Game).Count > 0 &&
+        !string.IsNullOrWhiteSpace(Game.LinuxExeName) && NewestRelease(channel) is { } release &&
+        ReleaseTarget.ForRuntime(release.TargetPlatform) == ReleaseTarget.Linux &&
+        !ReleasesNeedingPatreonSignIn.Contains(release) && WindowOnlyReason(release) is null ? release : null;
+
+    /// <summary>
     /// Why the mod cannot be uninstalled without the manager's window, or null when it can. An
     /// XIVLauncher setup needs Steam closed, which only the window arranges.
     /// </summary>

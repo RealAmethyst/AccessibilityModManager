@@ -704,6 +704,8 @@ internal sealed class MainWindow : Window
         authorsStatus.Focus();
     }
 
+    private string PreferredChannel => defaultChannel.SelectedItem as string ?? "stable";
+
     private void ShowModDetails(LinuxModEntry mod, bool fromAuthor = false,
         string? completionMessage = null)
     {
@@ -749,8 +751,10 @@ internal sealed class MainWindow : Window
         {
             if (NativeGameInstaller.Available(mod.Game).Count > 0)
             {
-                var installGame = new Button { Content = "Install game or emulator" };
-                AutomationProperties.SetName(installGame, "Install game or emulator for " + mod.Game.DisplayName);
+                var continues = mod.ReleaseToInstallWithGame(PreferredChannel) is not null;
+                var installGame = new Button { Content = continues ? "Install" : "Install game or emulator" };
+                AutomationProperties.SetName(installGame, continues ? "Install " + mod.ModName
+                    : "Install game or emulator for " + mod.Game.DisplayName);
                 installGame.Click += async (_, _) => await InstallGameAsync(mod);
                 gameActions.Children.Add(installGame);
             }
@@ -890,8 +894,11 @@ internal sealed class MainWindow : Window
         {
             var release = (versionChoice.SelectedItem as ReleaseChoice)?.Release;
             var reason = release is null ? "Choose a release." : mod.InstallUnavailableReason(release);
-            availability.Text = reason ?? "";
-            install.IsVisible = mod.InstalledVersion is null;
+            // The Install button at the top sets up the game and then this mod, so a second,
+            // unavailable Install would only be confusing.
+            var installsWithGame = mod.ReleaseToInstallWithGame(PreferredChannel) is not null;
+            availability.Text = installsWithGame ? "" : reason ?? "";
+            install.IsVisible = mod.InstalledVersion is null && !installsWithGame;
             install.IsEnabled = release is not null && reason is null && mod.InstalledVersion is null;
             uninstall.IsVisible = mod.InstalledVersion is not null;
             uninstall.IsEnabled = mod.InstalledVersion is not null &&
@@ -921,8 +928,7 @@ internal sealed class MainWindow : Window
                 await ShowTextDialogAsync("Changelog", release.Notes ??
                     "The author provided a changelog link: " + release.ChangelogUrl);
         };
-        var preferredChannel = defaultChannel.SelectedItem as string ?? "stable";
-        channelChoice.SelectedItem = channels.Contains(preferredChannel) ? preferredChannel : channels.FirstOrDefault();
+        channelChoice.SelectedItem = channels.Contains(PreferredChannel) ? PreferredChannel : channels.FirstOrDefault();
         UpdateReleases();
         UpdateActions();
         page.Content = new ScrollViewer { Content = root };
@@ -1087,7 +1093,7 @@ internal sealed class MainWindow : Window
                 ? "Reopen Steam and press Play for FINAL FANTASY XIV Online. XIVLauncher will complete its first-time setup."
                 : mod.Game.EffectiveSteamAppId is not null
                 ? "Press Play in Steam to check this mod."
-                : "Launch the native game to check this mod.";
+                : $"Press Play to start {mod.Game.DisplayName}.";
             await UpdateInstalledStateAsync(mod, update
                 ? "Update complete. " + playInstruction
                 : "Install complete. " + playInstruction);
@@ -1257,7 +1263,9 @@ internal sealed class MainWindow : Window
                     $"Download {selected.Dependency.Id} for {mod.Game.DisplayName} from {selected.Dependency.Fix?.DownloadUrl}? " +
                     "Choose the installation folder next. " + (folderName is null ? "Files will be extracted directly there. "
                         : $"If it already has files in it, a new folder named \"{folderName}\" is created inside it. ") +
-                    "Any replaced files will be backed up; other files will be kept.",
+                    "Any replaced files will be backed up; other files will be kept." +
+                    (mod.ReleaseToInstallWithGame(PreferredChannel) is { } next
+                        ? $" The mod, version {next.Version}, is installed after that." : ""),
                     "Choose installation location")) return;
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
@@ -1288,8 +1296,18 @@ internal sealed class MainWindow : Window
         if (installedPath is null) return;
         await RefreshModsAsync(focusList: false);
         var updated = catalog?.Mods.FirstOrDefault(item => item.Author.Id == mod.Author.Id && item.Game.GameId == mod.Game.GameId);
-        if (updated is not null)
-            ShowModDetails(updated, detailsFromAuthor, "Game or emulator installed. You can now install a compatible mod release.");
+        if (updated is null) return;
+        // The Windows app carries on into the mod after installing its game, so one press is enough.
+        if (updated.InstalledVersion is null && mod.ReleaseToInstallWithGame(PreferredChannel) is not null &&
+            updated.NewestRelease(PreferredChannel) is { } release && updated.InstallWithoutWindowUnavailableReason(release) is null)
+        {
+            ShowModDetails(updated, detailsFromAuthor, "Installing the mod.");
+            await ApplyReleaseAsync(updated, release, update: false, activeDetailsStatus!, new ProgressBar());
+            return;
+        }
+        ShowModDetails(updated, detailsFromAuthor, updated.InstalledVersion is null
+            ? "Game or emulator installed. Press Install to add the mod."
+            : $"Game or emulator installed. Press Play to start {mod.Game.DisplayName}.");
     }
 
     private async Task<SteamAccountConfig?> ChooseXivAccountAsync(LinuxModEntry mod)
