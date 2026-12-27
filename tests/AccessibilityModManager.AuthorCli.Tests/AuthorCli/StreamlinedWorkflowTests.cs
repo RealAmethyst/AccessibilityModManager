@@ -156,7 +156,7 @@ public sealed class StreamlinedWorkflowTests : IDisposable
     {
         var game = new GameDefinition
         {
-            GameId = "game", DisplayName = "Game", LinuxSteamAppId = "42", LinuxExeName = "game-linux",
+            GameId = "game", DisplayName = "Game", LinuxSteamAppId = "42", LinuxExeName = "game-linux", LaunchArguments = ["--play", "crystal"],
             LinuxProbeRules = [new PathProbeRule { Type = "fileExists", RelativePath = "game-linux" }]
         };
         var index = new PluginRepoIndex { PluginId = "example", RepoVersion = "1", GeneratedAt = DateTime.UtcNow, Games = [game], ReleasesByGameId = [] };
@@ -164,6 +164,7 @@ public sealed class StreamlinedWorkflowTests : IDisposable
             new LifecycleScript { Executable = "setup.ps1", What = "Configure", Why = "Needed", Modifies = "config" });
         Assert.Equal("42", result.Games[0].LinuxSteamAppId);
         Assert.Equal("game-linux", result.Games[0].LinuxExeName);
+        Assert.Equal(["--play", "crystal"], result.Games[0].LaunchArguments);
         Assert.Equal("game-linux", Assert.Single(result.Games[0].LinuxProbeRules).RelativePath);
     }
 

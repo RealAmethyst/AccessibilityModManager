@@ -10,6 +10,8 @@ Author profile fields include `displayName`, `bio`, `websiteUrl`, `discordUrl`, 
 
 Each game has a stable `gameId` and a human-readable `displayName`. `modName` and `description` describe your mod. `steamAppId` and `exeName` help the manager find and launch the game. `probeRules` check game-relative files or directories; `registryProbe` supports Windows games whose installers register their location.
 
+`launchArguments` is an optional list of arguments the manager passes when it starts `exeName` or `linuxExeName` directly, one item per argument, for example `["--play", "crystal"]`. It lets several catalog games share one installed program. Games started through Steam do not use it, and managers released before this field ignore it. Set it with complete JSON input (`game add --input` or `game update --input`).
+
 `linuxSteamAppId`, `linuxExeName`, and `linuxProbeRules` describe Linux-specific detection. `tags` describe accessibility features and `languages` list supported language codes. Use only claims your mod actually supports.
 
 Dependencies describe required external software. Default lifecycle scripts are authoring templates copied into newly built manifests. The manager does not substitute current catalog script defaults into an old package.

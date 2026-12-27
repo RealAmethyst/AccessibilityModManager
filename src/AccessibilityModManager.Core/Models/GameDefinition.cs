@@ -21,6 +21,12 @@ public sealed class GameDefinition
     public string? ExeName { get; init; }
     /// <summary>Native Linux executable, when the Steam game also has a Linux build.</summary>
     public string? LinuxExeName { get; init; }
+    /// <summary>
+    /// Arguments for <see cref="ExeName"/> or <see cref="LinuxExeName"/> when the manager starts
+    /// it directly, one list item per argument. Lets several games share one installed program.
+    /// Not used for games started through Steam. Optional; empty starts the program as before.
+    /// </summary>
+    public List<string> LaunchArguments { get; init; } = [];
     public List<PathProbeRule> ProbeRules { get; init; } = [];
     public List<PathProbeRule> LinuxProbeRules { get; init; } = [];
 

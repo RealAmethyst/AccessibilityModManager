@@ -477,6 +477,12 @@ public sealed class CatalogWorkflow
         EnsureRequiredText(game.DisplayName, "Game display name");
         EnsureDependencyIdsUnique(game.Dependencies, game.GameId);
 
+        if (game.LaunchArguments.Any(argument => string.IsNullOrWhiteSpace(argument) || argument.Any(char.IsControl)))
+        {
+            throw new InvalidOperationException(
+                $"Game '{game.GameId}' has an empty launch argument or one with control characters. List each argument as its own item.");
+        }
+
         foreach (var dependency in game.Dependencies)
         {
             ValidateDependency(dependency);
@@ -582,6 +588,7 @@ public sealed class CatalogWorkflow
                 SteamAppId = game.SteamAppId,
                 LinuxSteamAppId = game.LinuxSteamAppId,
                 LinuxExeName = game.LinuxExeName,
+                LaunchArguments = game.LaunchArguments,
                 LinuxProbeRules = game.LinuxProbeRules,
                 ExeName = game.ExeName,
                 ProbeRules = game.ProbeRules,
@@ -603,6 +610,7 @@ public sealed class CatalogWorkflow
                 SteamAppId = game.SteamAppId,
                 LinuxSteamAppId = game.LinuxSteamAppId,
                 LinuxExeName = game.LinuxExeName,
+                LaunchArguments = game.LaunchArguments,
                 LinuxProbeRules = game.LinuxProbeRules,
                 ExeName = game.ExeName,
                 ProbeRules = game.ProbeRules,
@@ -624,6 +632,7 @@ public sealed class CatalogWorkflow
                 SteamAppId = game.SteamAppId,
                 LinuxSteamAppId = game.LinuxSteamAppId,
                 LinuxExeName = game.LinuxExeName,
+                LaunchArguments = game.LaunchArguments,
                 LinuxProbeRules = game.LinuxProbeRules,
                 ExeName = game.ExeName,
                 ProbeRules = game.ProbeRules,

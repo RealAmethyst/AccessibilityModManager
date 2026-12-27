@@ -463,6 +463,7 @@ public static class GameCommands
             ExeName = exeName is not null ? NormalizeOptionalText(exeName) : existing.ExeName,
             LinuxSteamAppId = existing.LinuxSteamAppId,
             LinuxExeName = existing.LinuxExeName,
+            LaunchArguments = existing.LaunchArguments,
             LinuxProbeRules = existing.LinuxProbeRules,
             ProbeRules = existing.ProbeRules,
             RegistryProbe = existing.RegistryProbe,

@@ -60,7 +60,7 @@ public static class SteamGameExecutableResolver
             GameId = original.GameId, DisplayName = original.DisplayName,
             ModName = original.ModName, Description = original.Description,
             SteamAppId = original.SteamAppId, LinuxSteamAppId = original.LinuxSteamAppId,
-            LinuxExeName = original.LinuxExeName, LinuxProbeRules = original.LinuxProbeRules,
+            LinuxExeName = original.LinuxExeName, LaunchArguments = original.LaunchArguments, LinuxProbeRules = original.LinuxProbeRules,
             ExeName = Path.GetRelativePath(install.InstallPath, chosen).Replace('\\', '/'),
             ProbeRules = original.ProbeRules, RegistryProbe = original.RegistryProbe,
             AsciiPathShim = original.AsciiPathShim, Dependencies = original.Dependencies,
