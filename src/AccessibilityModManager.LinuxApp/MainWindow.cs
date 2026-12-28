@@ -1398,8 +1398,7 @@ internal sealed class MainWindow : Window
                 mod.Game.LinuxExeName.Replace('\\', '/'));
             if (!File.Exists(executable))
                 throw new FileNotFoundException("The native Linux game executable is missing.", executable);
-            Process.Start(new ProcessStartInfo(executable)
-                { WorkingDirectory = install.InstallPath, UseShellExecute = false });
+            Process.Start(DirectGameLaunch.Create(mod.Game, executable, install.InstallPath, useShellExecute: false));
         }
     }
 

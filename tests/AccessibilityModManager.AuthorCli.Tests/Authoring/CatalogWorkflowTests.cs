@@ -48,6 +48,19 @@ public sealed class CatalogWorkflowTests
         CatalogFixture.AssertJsonEquivalent(CatalogFixture.WithAuthor(snapshot, null), cleared);
     }
 
+    [Theory]
+    [InlineData(" ")]
+    [InlineData("--play\ncrystal")]
+    public void AddGame_rejects_unusable_launch_arguments(string argument)
+    {
+        var game = new GameDefinition { GameId = "crystal", DisplayName = "Crystal", LaunchArguments = [argument] };
+
+        var error = Assert.Throws<InvalidOperationException>(
+            () => new CatalogWorkflow().AddGame(CatalogFixture.CreateCompleteIndex(), game));
+
+        Assert.Contains("launch argument", error.Message);
+    }
+
     [Fact]
     public void AddGame_adds_the_game_and_creates_an_empty_release_bucket()
     {
@@ -570,7 +583,7 @@ public sealed class CatalogWorkflowTests
             {
                 [typeof(PluginRepoIndex)] = CreateCompleteIndex(),
                 [typeof(PluginAuthorInfo)] = CompleteAuthor(),
-                [typeof(GameDefinition)] = WithCoverageFields(CompleteGame(PrimaryGameId, "Final Fantasy VII"), """{"linuxSteamAppId":"123","linuxExeName":"game","linuxProbeRules":[{"type":"fileExists","relativePath":"game"}]}"""),
+                [typeof(GameDefinition)] = WithCoverageFields(CompleteGame(PrimaryGameId, "Final Fantasy VII"), """{"linuxSteamAppId":"123","linuxExeName":"game","launchArguments":["--play","crystal"],"linuxProbeRules":[{"type":"fileExists","relativePath":"game"}]}"""),
                 [typeof(PathProbeRule)] = CompletePathProbeRule(),
                 [typeof(RegistryProbe)] = CompleteRegistryProbe(),
                 [typeof(AsciiPathShim)] = CompleteAsciiPathShim(),

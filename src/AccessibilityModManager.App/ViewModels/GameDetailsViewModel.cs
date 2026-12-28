@@ -1197,12 +1197,7 @@ public partial class GameDetailsViewModel : ObservableObject
                 var exePath = Path.Combine(InstallPath, exeName);
                 if (File.Exists(exePath))
                 {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = exePath,
-                        UseShellExecute = true,
-                        WorkingDirectory = InstallPath
-                    });
+                    Process.Start(DirectGameLaunch.Create(_gameInstall.Game, exePath, InstallPath, useShellExecute: true));
                     StatusMessage = _dependencyCatalogNotice + $"Launching {DisplayName}...";
                     return;
                 }

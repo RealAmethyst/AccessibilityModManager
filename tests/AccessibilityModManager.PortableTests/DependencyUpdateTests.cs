@@ -173,6 +173,39 @@ public sealed class DependencyUpdateTests : IDisposable
         Assert.Empty(await service.FindAsync(game, "linux"));
     }
 
+    [Theory]
+    [InlineData("windows")]
+    [InlineData("linux")]
+    public async Task Games_sharing_one_program_are_all_current_after_any_one_of_them_updates(string target)
+    {
+        string[] ids = ["red", "gold", "crystal", "emerald"];
+        var first = Zip(("launcher", "first"));
+        var second = Zip(("launcher", "second"));
+        using var downloads = new Downloads { Bytes = first };
+        using var http = new HttpClient(downloads);
+        var service = Service(http, new GameDependencyReceiptStore(Path.Combine(root, "records")));
+        GameInstall Entry(string id, Dependency dependency) => new()
+        {
+            Game = new GameDefinition { GameId = id, DisplayName = id, ExeName = "launcher", LinuxExeName = "launcher",
+                LaunchArguments = ["--play", id], Dependencies = [dependency] },
+            PluginId = "test", InstallPath = Path.Combine(root, "game")
+        };
+        Directory.CreateDirectory(Path.Combine(root, "game"));
+        var one = Dep(first, target);
+        await service.UpdatePortableAsync(Entry("red", one), one, target, null, null, default);
+        foreach (var id in ids) Assert.Empty(await service.FindAsync(Entry(id, one), target));
+
+        downloads.Bytes = second;
+        var two = Dep(second, target);
+        foreach (var id in ids) Assert.Single(await service.FindAsync(Entry(id, two), target));
+        var crystal = Entry("crystal", two);
+        await service.ApplyAsync(crystal, target, await service.FindAsync(crystal, target), null, null, default);
+
+        foreach (var id in ids) Assert.Empty(await service.FindAsync(Entry(id, two), target));
+        Assert.Equal("second", await File.ReadAllTextAsync(Path.Combine(root, "game", "launcher")));
+        Assert.Equal(2, downloads.Calls);
+    }
+
     private DependencyUpdates Service(HttpClient http, GameDependencyReceiptStore records) => new(
         new DependencyAutoInstaller(http, new DependencyReceiptStore(log, Path.Combine(root, "loaders")), log), log, records);
     private GameInstall Game(Dependency dependency) => new()
