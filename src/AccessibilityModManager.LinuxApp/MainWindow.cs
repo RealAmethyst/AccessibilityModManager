@@ -1252,9 +1252,11 @@ internal sealed class MainWindow : Window
             var selected = choices.Length == 1 ? choices[0] : await ChoiceDialog.ChooseAsync(this,
                 "Game or emulator installer", "Choose the Linux installer to use.", choices);
             if (selected is null) return;
+            var folderName = (selected.Dependency.Fix?.AutoInstall as ExtractAppAutoInstall)?.FolderName;
             if (!await ConfirmationDialog.ShowAsync(this, "Install game or emulator",
                     $"Download {selected.Dependency.Id} for {mod.Game.DisplayName} from {selected.Dependency.Fix?.DownloadUrl}? " +
-                    "Choose the installation folder next. Files will be extracted directly there. " +
+                    "Choose the installation folder next. " + (folderName is null ? "Files will be extracted directly there. "
+                        : $"If it already has files in it, a new folder named \"{folderName}\" is created inside it. ") +
                     "Any replaced files will be backed up; other files will be kept.",
                     "Choose installation location")) return;
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
