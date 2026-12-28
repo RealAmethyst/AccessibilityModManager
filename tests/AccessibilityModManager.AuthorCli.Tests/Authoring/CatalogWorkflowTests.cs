@@ -899,7 +899,7 @@ public sealed class CatalogWorkflowTests
             };
 
         internal static ExtractAppAutoInstall CompleteExtractAppAutoInstall() =>
-            new() { Sha256 = new string('d', 64) };
+            new() { Sha256 = new string('d', 64), FolderName = "Portable App" };
 
         internal static GitHubReleaseVersionDiscovery CompleteGitHubReleaseVersionDiscovery() =>
             new() { Repo = "owner/repo" };

@@ -22,7 +22,8 @@ public sealed class NativeGameInstaller(DependencyAutoInstaller dependencies, Ga
         if (string.IsNullOrWhiteSpace(game.LinuxExeName))
             throw new InvalidOperationException("The author needs to declare the native Linux executable before this game can be installed.");
         PathSafety.EnsureSafeId(game.GameId, "game id");
-        var destination = Path.GetFullPath(installDirectory);
+        var destination = Path.GetFullPath(PortableAppLayout.ChooseInstallFolder(installDirectory,
+            ((ExtractAppAutoInstall)dependency.Fix!.AutoInstall!).FolderName, game.LinuxExeName));
         await new DependencyUpdates(dependencies, Serilog.Log.Logger, gameReceipts).UpdatePortableAsync(
             new GameInstall { Game = game, PluginId = "", InstallPath = destination },
             dependency, ReleaseTarget.Linux, host, progress, ct);

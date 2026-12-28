@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AccessibilityModManager.Core.Models;
+using AccessibilityModManager.Infrastructure.Installer;
 using AccessibilityModManager.Infrastructure.Security;
 using AccessibilityModManager.Infrastructure.Services;
 
@@ -501,6 +502,8 @@ public sealed class CatalogWorkflow
     {
         PathSafety.EnsureSafeId(dependency.Id, "Dependency id");
         EnsureRequiredText(dependency.Type, $"Dependency '{dependency.Id}' type");
+        if (dependency.Fix?.AutoInstall is ExtractAppAutoInstall { FolderName: { } folderName })
+            PortableAppLayout.CheckFolderName(folderName);
     }
 
     private static void ValidateLifecycleScript(LifecycleSlot slot, LifecycleScript script)
