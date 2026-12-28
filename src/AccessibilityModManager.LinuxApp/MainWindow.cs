@@ -1369,11 +1369,16 @@ internal sealed class MainWindow : Window
                             "Replaced emulator files will be backed up. Files outside the update are kept.";
                         if (pending.Any(update => update.PreviouslyUntracked))
                             message += " An older installation has no recorded download version; this one-time update will establish it.";
-                        if (!await ConfirmationDialog.ShowAsync(this, "Update dependencies before playing", message, "Update and play"))
-                        { status.Text = "Launch cancelled."; return; }
-                        var host = new DependencyDialogHost(this, text => status.Text = text, logger);
-                        var progress = new Progress<ProgressInfo>(step => status.Text = step.StatusText);
-                        await updater.ApplyAsync(game, target, pending, host, progress, default);
+                        var choice = await ConfirmationDialog.ShowAsync(this, "Update dependencies before playing", message,
+                            "Update and play", "Play without updating");
+                        if (choice is null) { status.Text = "Launch cancelled."; return; }
+                        if (choice is false) catalogNotice = "Not updated. Using the installed files. ";
+                        else
+                        {
+                            var host = new DependencyDialogHost(this, text => status.Text = text, logger);
+                            var progress = new Progress<ProgressInfo>(step => status.Text = step.StatusText);
+                            await updater.ApplyAsync(game, target, pending, host, progress, default);
+                        }
                     }
                 }
             }

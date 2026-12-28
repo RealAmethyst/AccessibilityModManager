@@ -8,7 +8,14 @@ namespace AccessibilityModManager.LinuxApp;
 internal static class ConfirmationDialog
 {
     public static async Task<bool> ShowAsync(Window owner, string title, string message,
-        string acceptLabel)
+        string acceptLabel) => await ShowAsync(owner, title, message, acceptLabel, null) == true;
+
+    /// <summary>
+    /// Adds a third button for declining without backing out. Returns true for accept, false for
+    /// decline, and null for Cancel or closing the dialog.
+    /// </summary>
+    public static async Task<bool?> ShowAsync(Window owner, string title, string message,
+        string acceptLabel, string? declineLabel)
     {
         var dialog = new Window
         {
@@ -39,16 +46,23 @@ internal static class ConfirmationDialog
         };
         var accept = new Button { Content = acceptLabel };
         AutomationProperties.SetName(accept, acceptLabel);
-        accept.Click += (_, _) => dialog.Close(true);
+        accept.Click += (_, _) => dialog.Close((bool?)true);
         var cancel = new Button { Content = "Cancel" };
         AutomationProperties.SetName(cancel, "Cancel");
-        cancel.Click += (_, _) => dialog.Close(false);
+        cancel.Click += (_, _) => dialog.Close(null);
         buttons.Children.Add(accept);
+        if (declineLabel is not null)
+        {
+            var decline = new Button { Content = declineLabel };
+            AutomationProperties.SetName(decline, declineLabel);
+            decline.Click += (_, _) => dialog.Close((bool?)false);
+            buttons.Children.Add(decline);
+        }
         buttons.Children.Add(cancel);
         Grid.SetRow(buttons, 1);
         root.Children.Add(buttons);
         dialog.Content = root;
         cancel.Loaded += (_, _) => cancel.Focus();
-        return await dialog.ShowDialog<bool>(owner);
+        return await dialog.ShowDialog<bool?>(owner);
     }
 }
